@@ -32,13 +32,13 @@ describe('P-15 truthful local-only labels', () => {
     const layout = read('components/Layout.tsx');
     expect(layout).not.toMatch(/aria-label="Account/);
     expect(layout).not.toMatch(/title="Account"/);
-    expect(layout).toContain('title="Data and backups"');
-    expect(layout).toContain('aria-label="Data and backups"');
+    expect(layout).toMatch(/to="\/data"[^>]*>Data<\/NavLink>/);
+    expect(read('pages/DataPage.tsx')).toContain('<h2>Backups</h2>');
   });
 
   it('states that the rankings are local wherever they are shown', () => {
     expect(read('pages/ChartDetailsPage.tsx')).toContain('Local chart rankings');
     expect(read('pages/GameDetailsPage.tsx')).toContain('Local game rankings');
-    expect(read('pages/DataPage.tsx')).toContain('Local game performance');
+    expect(read('pages/DataPage.tsx')).toContain('Local performance');
   });
 });

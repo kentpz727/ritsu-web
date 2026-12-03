@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { HashRouter, Route, Routes } from 'react-router-dom';
+import { HashRouter, Link, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.tsx';
 import { ToastProvider } from './components/Toast.tsx';
 
@@ -14,6 +14,7 @@ const ConfigsPage = lazy(() => import('./pages/ConfigsPage.tsx'));
 const BoxEditorPage = lazy(() => import('./pages/BoxEditorPage.tsx'));
 const ImportPage = lazy(() => import('./pages/ImportPage.tsx'));
 const DebugPage = lazy(() => import('./pages/DebugPage.tsx'));
+const ManualEntryPage = lazy(() => import('./pages/ManualEntryPage.tsx'));
 
 export default function App() {
   return (
@@ -23,12 +24,15 @@ export default function App() {
           <Route element={<Layout />}>
             <Route index element={<ScoresPage />} />
             <Route path="data" element={<DataPage />} />
+            <Route path="chart/:configId" element={<ChartDetailsPage />} />
             <Route path="chart/:configId/:song/:diff/:val" element={<ChartDetailsPage />} />
             <Route path="game/:configId" element={<GameDetailsPage />} />
             <Route path="configs" element={<ConfigsPage />} />
             <Route path="editor/:configId?" element={<BoxEditorPage />} />
             <Route path="import" element={<ImportPage />} />
+            <Route path="manual" element={<ManualEntryPage />} />
             <Route path="debug" element={<DebugPage />} />
+            <Route path="*" element={<div className="card"><h1>Page not found</h1><Link to="/">Back to scores</Link></div>} />
           </Route>
         </Routes>
       </HashRouter>

@@ -9,8 +9,10 @@ import { hasSlot, isAccuracyEnabled, isRankEnabled } from '../lib/config/types.t
 import { rankingValue } from '../lib/calc/scoring.ts';
 import { clearAllData, downloadFile, exportToCsv, exportToJson, importFromJson } from '../lib/db/dexie.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
+import type { FullScore } from '../lib/db/dexie.ts';
 
 type PeriodMode = 'day' | 'week' | 'month' | 'year' | 'range';
+const EMPTY_SCORES: FullScore[] = [];
 
 function toDateInputValue(ts: number): string {
   const d = new Date(ts);
@@ -58,7 +60,7 @@ function startOfWeekMonday(d: Date): Date {
 }
 
 export default function DataPage() {
-  const all = useFullScores() ?? [];
+  const all = useFullScores() ?? EMPTY_SCORES;
   const configMap = useConfigMap();
   const [mode, setMode] = useState<PeriodMode>('month');
   const [month, setMonth] = useState(monthKey(Date.now()));
@@ -68,6 +70,7 @@ export default function DataPage() {
   const [fromStr, setFromStr] = useState(() => toDateInputValue(Date.now() - 29 * 864e5));
   const [toStr, setToStr] = useState(() => toDateInputValue(Date.now()));
   const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
 
   // Scores + graph buckets for the selected granularity. Every branch uses the
   // user's local calendar days, so the graph always matches what the picker shows.
@@ -83,7 +86,6 @@ export default function DataPage() {
         labels: ['12a', '3a', '6a', '9a', '12p', '3p', '6p', '9p'],
         values,
         caption: 'Hours (3h blocks)',
-        summary: `on ${new Date(start).toLocaleDateString([], { month: 'long', day: 'numeric' })}`,
       };
     }
     if (mode === 'week') {
@@ -99,10 +101,8 @@ export default function DataPage() {
       for (const f of list) {
         values[Math.min(6, Math.max(0, Math.floor((f.score.playTimestamp - start) / 864e5)))]++;
       }
-      const end = new Date(start + 6 * 864e5);
       return {
         list, labels, values, caption: 'Days',
-        summary: `this week (${labels[0]}–${end.getMonth() + 1}/${end.getDate()})`,
       };
     }
     if (mode === 'year') {
@@ -111,7 +111,7 @@ export default function DataPage() {
       const labels: string[] = [];
       for (let i = 0; i < 12; i++) labels.push(new Date(year, i, 1).toLocaleDateString([], { month: 'short' }));
       for (const f of list) values[new Date(f.score.playTimestamp).getMonth()]++;
-      return { list, labels, values, caption: 'Months', summary: `in ${year}` };
+      return { list, labels, values, caption: 'Months' };
     }
     if (mode === 'range') {
       const a = parseDateInput(fromStr) ?? new Date();
@@ -156,7 +156,7 @@ export default function DataPage() {
         }
         caption = 'Weeks';
       }
-      return { list, labels, values, caption, summary: `in selected range${clamped ? ' (clamped to 1 year)' : ''}` };
+      return { list, labels, values, caption, clamped };
     }
     // month: quarter-month buckets over the month's actual day count.
     const [y, m] = month.split('-').map(Number);
@@ -175,7 +175,7 @@ export default function DataPage() {
       const day = Math.min(Math.max(d, 1), dys);
       values[Math.min(3, Math.floor((day - 1) / size))]++;
     }
-    return { list, labels, values, caption: 'Weeks', summary: 'this month' };
+    return { list, labels, values, caption: 'Weeks' };
   }, [all, mode, dayStr, weekStr, month, year, fromStr, toStr]);
   const months = useMemo(() => [...new Set(all.map((f) => monthKey(f.score.playTimestamp)))].sort().reverse(), [all]);
   const years = useMemo(() => {
@@ -195,10 +195,10 @@ export default function DataPage() {
   }, [period]);
 
   const charts = useMemo(() => {
-    const m = new Map<string, { plays: number; game: string }>();
+    const m = new Map<string, { plays: number; game: string; label: string }>();
     for (const f of period.list) {
-      const k = `${f.score.songTitle} [${f.score.difficultyName} ${f.score.difficultyVal}]`;
-      const e = m.get(k) ?? { plays: 0, game: f.gameName };
+      const k = JSON.stringify([f.score.configId, f.score.songTitle, f.score.difficultyName, f.score.difficultyVal]);
+      const e = m.get(k) ?? { plays: 0, game: f.gameName, label: `${f.score.songTitle} [${f.score.difficultyName} ${f.score.difficultyVal}]` };
       e.plays++;
       m.set(k, e);
     }
@@ -231,19 +231,29 @@ export default function DataPage() {
     return [...m.entries()].map(([name, rs]) => ({ name, scores: rs.map((r) => r.score) }));
   }, [period]);
 
-  async function onImportFile(file: File) {
+  async function runDataAction(label: string, action: () => Promise<string>) {
+    setBusy(true);
+    setMsg(`${label}…`);
     try {
+      setMsg(await action());
+    } catch (e) {
+      logError(label, e);
+      setMsg(`${label} failed: ${errorMessage(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onImportFile(file: File) {
+    return runDataAction('Import', async () => {
       const text = await file.text();
       const r = await importFromJson(text);
-      setMsg(
+      return (
         `Imported ${r.imported} scores and ${r.configsImported} configs from ${file.name}` +
           (r.duplicates > 0 ? ` (duplicates skipped: ${r.duplicates})` : '') +
-          (r.skippedGames.length > 0 ? ` (skipped unknown games: ${r.skippedGames.join(', ')}) — import their configs first.` : ''),
+          (r.skippedGames.length > 0 ? ` (skipped unknown games: ${r.skippedGames.join(', ')}) — import their configs first.` : '')
       );
-    } catch (e) {
-      logError('json import', e, { fileName: file.name });
-      setMsg(`Import failed: ${errorMessage(e)}`);
-    }
+    });
   }
 
   return (
@@ -284,17 +294,17 @@ export default function DataPage() {
         )}
       </div>
 
-      <div className="split" style={{ gridTemplateColumns: '1fr 1px 1fr' }}>
+      <div className="split split-even">
         <section>
-          <h2>Top Games</h2>
+          <h2>Top games</h2>
           {games.map(([g, info], i) => (
             <div className="board-row" key={g}>
               <GameIcon configId={info.configId} label={g} size={60} fallback={i + 1} />
               <span><div className="mini">{i + 1}. {g}</div><div className="mini-sub">{info.plays} plays</div></span>
             </div>
           ))}
-          {games.length === 0 && <p className="muted">No plays this month.</p>}
-          <h2 style={{ marginTop: 24 }}>Top Scores <span className="muted">— Accuracy</span></h2>
+          {games.length === 0 && <p className="muted">No plays in this period.</p>}
+          {topScores.length > 0 && <h2 style={{ marginTop: 24 }}>Top scores <span className="muted">by accuracy</span></h2>}
           {topScores.map((f) => {
             const cfg = configMap?.get(f.score.configId);
             const showRank = isRankEnabled(cfg);
@@ -316,35 +326,49 @@ export default function DataPage() {
               </div>
             );
           })}
-          <h2 style={{ marginTop: 24 }}>Top Charts</h2>
+          {charts.length > 0 && <h2 style={{ marginTop: 24 }}>Top charts</h2>}
           {charts.map(([k, v]) => (
             <div className="board-row" key={k}>
-              <span><div className="mini">{k}</div><div className="mini-sub">{v.plays} plays · {v.game}</div></span>
+              <span><div className="mini">{v.label}</div><div className="mini-sub">{v.plays} plays · {v.game}</div></span>
             </div>
           ))}
         </section>
         <div className="divider" />
         <section>
-          <h2>Activity Graph</h2>
+          <h2>Activity</h2>
           <BarChart values={period.values} labels={period.labels} caption={period.caption} />
-          {period.list.length > 0 ? (
-            <p className="green">+{period.list.length} plays {period.summary}. Set {topScores.length} top scores {period.summary}.</p>
-          ) : (
-            <p className="muted">No activity yet — import scores to fill this graph.</p>
+          {period.list.length > 0 && <p className="muted">{period.list.length} {period.list.length === 1 ? 'play' : 'plays'}</p>}
+          {period.clamped && <p className="muted">Showing the first 370 days.</p>}
+          {gameSeries.length > 0 && (
+            <>
+              <h2 style={{ marginTop: 24 }}>Local performance</h2>
+              <MetricGraph series={gameSeries} label="Performance over time" />
+            </>
           )}
-          <h2 style={{ marginTop: 24 }}>Local game performance</h2>
-          <MetricGraph series={gameSeries} label="Performance over time" />
           <div className="card">
-            <h2>Export / Import</h2>
-            <p className="muted">Download JSON for backup, CSV for spreadsheets.</p>
+            <h2>Backups</h2>
+            <p className="muted">Restore deleted configs before exporting their scores. Backups don’t include logos.</p>
             <div className="row">
-              <button className="btn" onClick={async () => downloadFile(`ritsu-${Date.now()}.json`, await exportToJson())}>Export JSON</button>
-              <button className="btn" onClick={async () => downloadFile(`ritsu-${Date.now()}.csv`, await exportToCsv(), 'text/csv')}>Export CSV</button>
-              <FileButton accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>Import JSON</FileButton>
-              <button className="btn" onClick={async () => { if (confirm('Delete all scores?')) { await clearAllData(); setMsg('All scores deleted.'); } }}>Delete all</button>
+              <button className="btn" disabled={busy} onClick={() => runDataAction('JSON export', async () => {
+                downloadFile(`ritsu-${Date.now()}.json`, await exportToJson());
+                return 'JSON download started.';
+              })}>Export JSON</button>
+              <button className="btn" disabled={busy} onClick={() => runDataAction('CSV export', async () => {
+                downloadFile(`ritsu-${Date.now()}.csv`, await exportToCsv(), 'text/csv');
+                return 'CSV download started.';
+              })}>Export CSV</button>
+              <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>Import JSON</FileButton>
+              <button className="btn danger" disabled={busy} onClick={() => {
+                if (confirm('Delete all scores? Export a JSON backup first if you want to keep them.')) {
+                  void runDataAction('Delete', async () => {
+                    await clearAllData();
+                    return 'All scores deleted.';
+                  });
+                }
+              }}>Delete all scores</button>
               <Link className="btn" to="/configs">Manage configs</Link>
             </div>
-            {msg && <p className="muted">{msg}</p>}
+            {msg && <p className="muted" role="status">{msg}</p>}
           </div>
         </section>
       </div>

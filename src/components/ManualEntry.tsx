@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { listConfigs, saveFullScore } from '../lib/db/dexie.ts';
+import { Link } from 'react-router-dom';
+import { listConfigs, saveFullScoreForActiveConfig } from '../lib/db/dexie.ts';
 import { parseGameConfig, type GameConfigData } from '../lib/config/types.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import { ScoreFormFields } from './ScoreFormFields.tsx';
@@ -9,7 +10,6 @@ import { useScoreForm } from './useScoreForm.ts';
 
 const errStyle = { color: '#ff9d9d', fontSize: 11 } as const;
 
-/** Manual score entry (lives in the Debug section): fix-up for screenshots that failed auto-import. */
 export function ManualEntryForm() {
   const configs = useLiveQuery(() => listConfigs(), []);
   const toast = useToast();
@@ -37,12 +37,12 @@ export function ManualEntryForm() {
   }, [configId]);
 
   async function saveManual() {
-    if (configId === '') return;
+    if (configId === '' || !selectedCfg) return;
     const { errors: errs, collected } = f.collect();
     setErrors(errs);
     if (!collected) return;
     try {
-      const saved = await saveFullScore({ configId: Number(configId), ...collected });
+      const saved = await saveFullScoreForActiveConfig({ configId: Number(configId), ...collected });
       f.reset();
       setErrors({});
       toast(
@@ -57,7 +57,7 @@ export function ManualEntryForm() {
 
   return (
     <div className="card">
-      <h2>Manual entry</h2>
+      {configs?.length === 0 && <p><Link to="/configs">Add a game</Link> to get started.</p>}
       <div className="row" style={{ marginBottom: 12 }}>
         <select
           className="input"
@@ -65,7 +65,7 @@ export function ManualEntryForm() {
           onChange={(e) => setConfigId(e.target.value === '' ? '' : Number(e.target.value))}
           aria-label="Game config"
         >
-          <option value="">Select game config…</option>
+          <option value="">Choose a game…</option>
           {(configs ?? []).map((c) => (
             <option key={c.id} value={c.id}>
               {c.gameName} (v{c.configVersion})
@@ -74,15 +74,9 @@ export function ManualEntryForm() {
         </select>
       </div>
       {selected.error && <p style={errStyle}>Could not read this game config: {selected.error}</p>}
-      <ScoreFormFields
-        f={f}
-        errors={errors}
-        config={selectedCfg}
-        showNoMetricsHint
-        showFallbackHints
-      />
+      <ScoreFormFields f={f} errors={errors} config={selectedCfg} />
       <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn primary" onClick={saveManual} disabled={configId === ''}>
+        <button className="btn primary" onClick={saveManual} disabled={!selectedCfg}>
           Save score
         </button>
       </div>

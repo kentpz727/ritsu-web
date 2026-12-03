@@ -55,6 +55,26 @@ describe('box geometry', () => {
     expect(hitTest(boxes, 'upper', { x: 0.12, y: 0.12 }, 0.01, true)).toBeNull();
   });
 
+  it('uses screen-proportional touch targets and picks the nearest selected corner', () => {
+    const boxes = [
+      { key: 'other', rect: rect(0.1, 0.45, 0.1, 0.05), color: '' },
+      { key: 'active', rect: rect(0.3, 0.4, 0.07, 0.04), color: '' },
+    ];
+    const tolerance = { x: 0.07, y: 0.14 };
+    expect(hitTest(boxes, 'active', { x: 0.38, y: 0.47 }, tolerance, false, true)).toEqual({
+      key: 'active',
+      mode: 'se',
+    });
+    expect(hitTest(boxes, 'active', { x: 0.335, y: 0.42 }, tolerance, false, true)).toEqual({
+      key: 'active',
+      mode: 'move',
+    });
+    expect(hitTest(boxes, 'active', { x: 0.12, y: 0.47 }, tolerance, false, true)).toEqual({
+      key: 'other',
+      mode: 'move',
+    });
+  });
+
   it('moves, creates, and resizes rects inside the image', () => {
     const move: DragState = {
       mode: 'move',
@@ -77,8 +97,23 @@ describe('box geometry', () => {
     };
     expect(dragRect(create, { x: 0.2, y: 0.3 })).toEqual(rect(0.2, 0.3, 0.3, 0.2));
 
-    const resize: DragState = { ...move, mode: 'se' };
+    const resize: DragState = { ...move, mode: 'se', startNorm: { x: 0.4, y: 0.2 + 0.1 } };
     expect(dragRect(resize, { x: 0.9, y: 0.9 })).toEqual(rect(0.2, 0.2, 0.7, 0.7));
     expect(dragRect(resize, { x: 0.2, y: 0.2 })).toEqual(rect(0.2, 0.2, 0.005, 0.005));
+  });
+
+  it('resizes from an off-center touch without snapping the box', () => {
+    const drag: DragState = {
+      mode: 'se',
+      key: 'scoreRect',
+      startNorm: { x: 0.54, y: 0.52 },
+      startRect: rect(0.25, 0.25, 0.25, 0.25),
+      grabDX: 0,
+      grabDY: 0,
+    };
+    expect(dragRect(drag, drag.startNorm)).toEqual(drag.startRect);
+    const result = dragRect(drag, { x: 0.64, y: 0.62 });
+    expect(result.w).toBeCloseTo(0.35);
+    expect(result.h).toBeCloseTo(0.35);
   });
 });

@@ -1,31 +1,46 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ScoreListItem, useConfigMap, useFullScores } from '../components/scores.tsx';
 import { ScoreDetail } from '../components/detail.tsx';
-import { initials } from '../lib/format.ts';
 import type { ScoreSort } from '../lib/calc/dates.ts';
 import { SCORE_PAGE_SIZE, clampPage, pageCount, pageRange, pageSlice } from '../lib/pagination.ts';
+import { chartPath } from '../lib/chartRoute.ts';
+
+// Keep this in step with the stacked layout breakpoint in index.css.
+const compactQuery = '(max-width: 1000px)';
+function subscribeCompact(onChange: () => void) {
+  const query = window.matchMedia(compactQuery);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+const isCompact = () => window.matchMedia(compactQuery).matches;
 
 export default function ScoresPage() {
   const all = useFullScores();
   const configMap = useConfigMap();
   const nav = useNavigate();
+  const location = useLocation();
+  const compact = useSyncExternalStore(subscribeCompact, isCompact);
+  const mobileId = location.state?.mobileScoreId;
+  const openId = compact && typeof mobileId === 'number' ? mobileId : null;
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<ScoreSort>('PLAY');
   const [asc, setAsc] = useState(false);
-  const [game, setGame] = useState<string>('All');
+  const [game, setGame] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | undefined>();
   const [page, setPage] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<{ y: number; card: HTMLButtonElement } | null>(null);
 
   // A filter change makes the old page index meaningless.
   useEffect(() => setPage(0), [q, sort, asc, game]);
 
-  const games = useMemo(() => ['All', ...new Set((all ?? []).map((f) => f.gameName))], [all]);
+  const games = useMemo(() => [null, ...new Set((all ?? []).map((f) => f.gameName))], [all]);
   const filtered = useMemo(() => {
     let list = (all ?? []).filter(
       (f) =>
-        (game === 'All' || f.gameName === game) &&
+        (game === null || f.gameName === game) &&
         (q === '' ||
           f.score.songTitle.toLowerCase().includes(q.toLowerCase()) ||
           f.gameName.toLowerCase().includes(q.toLowerCase())),
@@ -45,12 +60,37 @@ export default function ScoresPage() {
   const visible = useMemo(() => pageSlice(filtered, page), [filtered, page]);
   const currentPage = clampPage(page, filtered.length);
   const [rangeFrom, rangeTo] = pageRange(currentPage, filtered.length);
-  const selected = visible.find((f) => f.score.id === selectedId) ?? visible[0] ?? filtered[0];
+  const selected = openId === null
+    ? visible.find((f) => f.score.id === selectedId) ?? visible[0]
+    : all?.find((f) => f.score.id === openId);
 
   // The list keeps its own scroll position; a new page or filter starts at the top.
   useEffect(() => {
     listRef.current?.scrollTo({ top: 0 });
   }, [currentPage, q, sort, asc, game]);
+
+  useLayoutEffect(() => {
+    if (openId !== null) {
+      window.scrollTo(0, 0);
+      backRef.current?.focus({ preventScroll: true });
+    } else if (returnTo.current) {
+      const { y, card } = returnTo.current;
+      if (compact) window.scrollTo(0, y);
+      if (card.isConnected) card.focus({ preventScroll: true });
+    }
+  }, [openId, compact]);
+
+  function selectScore(id: number | undefined, card: HTMLButtonElement) {
+    setSelectedId(id);
+    if (!compact || id == null) return;
+    returnTo.current = { y: window.scrollY, card };
+    nav('.', { state: { mobileScoreId: id } });
+  }
+
+  function changePage(next: number) {
+    setPage(next);
+    if (compact) window.scrollTo(0, 0);
+  }
 
   // Android parity (getTrackCountForSong/Chart): plays of the song across all
   // difficulties, and plays of this exact chart — not a hardcoded 1.
@@ -69,10 +109,13 @@ export default function ScoresPage() {
 
   return (
     <div className="split">
-      <section className="score-pane">
-        <h1 className="page-title">Scores</h1>
+      <section className="score-pane" hidden={openId !== null}>
+        <div className="row score-heading">
+          <h1 className="page-title">Scores</h1>
+          <Link className="btn primary" to="/manual">Add score</Link>
+        </div>
         <div className="search-row">
-          <input className="search" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="search" type="search" aria-label="Search scores" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
           <select className="input" style={{ width: 130 }} value={sort} onChange={(e) => setSort(e.target.value as ScoreSort)} aria-label="Sort">
             <option value="PLAY">Played</option>
             <option value="IMPORT">Imported</option>
@@ -85,20 +128,24 @@ export default function ScoresPage() {
         </div>
         <div className="row" style={{ marginBottom: 12 }}>
           {games.map((g) => (
-            <button key={g} className="more-link" style={game === g ? { borderColor: '#5df3ff', color: '#5df3ff' } : undefined} onClick={() => setGame(g)}>
-              {g}
+            <button key={g ?? ''} className="more-link" aria-pressed={game === g} onClick={() => setGame(g)}>
+              {g ?? 'All games'}
             </button>
           ))}
         </div>
-        <div className="score-list-scroll" ref={listRef} role="region" aria-label="Score list" tabIndex={0}>
+        <div className="score-list-scroll" ref={listRef} role="region" aria-label="Score list" tabIndex={compact ? undefined : 0}>
           {visible.map((f) => (
-            <ScoreListItem key={f.score.id} item={f} selected={selected?.score.id === f.score.id} onSelect={() => setSelectedId(f.score.id)} config={configMap?.get(f.score.configId)} />
+            <ScoreListItem key={f.score.id} item={f} selected={compact ? undefined : selected?.score.id === f.score.id} onSelect={(e) => selectScore(f.score.id, e.currentTarget)} config={configMap?.get(f.score.configId)} />
           ))}
-          {filtered.length === 0 && <p className="muted">No scores yet — use the camera button to import.</p>}
+          {all && filtered.length === 0 && (
+            <p className="muted">
+              {all.length > 0 ? 'No matching scores.' : <>No scores yet. <Link to="/import">Import screenshots</Link>.</>}
+            </p>
+          )}
         </div>
         {filtered.length > SCORE_PAGE_SIZE && (
           <div className="row score-pager" style={{ alignItems: 'center' }}>
-            <button className="btn" onClick={() => setPage(currentPage - 1)} disabled={currentPage === 0}>
+            <button className="btn" onClick={() => changePage(currentPage - 1)} disabled={currentPage === 0}>
               Previous
             </button>
             <span className="muted" aria-live="polite">
@@ -106,7 +153,7 @@ export default function ScoresPage() {
             </span>
             <button
               className="btn"
-              onClick={() => setPage(currentPage + 1)}
+              onClick={() => changePage(currentPage + 1)}
               disabled={currentPage >= pageCount(filtered.length) - 1}
             >
               Next
@@ -114,19 +161,27 @@ export default function ScoresPage() {
           </div>
         )}
       </section>
-      <div className="divider" />
-      <section>
-        {selected && (
-          <div className="row" style={{ marginBottom: 8 }}>
-            <button className="btn" onClick={() => nav(`/chart/${selected.score.configId}/${encodeURIComponent(selected.score.songTitle)}/${encodeURIComponent(selected.score.difficultyName)}/${encodeURIComponent(selected.score.difficultyVal)}`)}>Chart details</button>
-            <button className="btn" onClick={() => nav(`/game/${selected.score.configId}`)}>Game details</button>
-          </div>
-        )}
-        <ScoreDetail item={selected} config={selected ? configMap?.get(selected.score.configId) : undefined} trackCounts={trackCounts} />
-        {selected && (
-          <p className="muted">Cover placeholder <kbd>{initials(selected.score.songTitle)}</kbd> — set a logo for this game in Manage Configs to replace it.</p>
-        )}
-      </section>
+      {(!compact || openId !== null) && (selected || openId !== null) && (
+        <>
+          <div className="divider" />
+          <section>
+            {openId !== null && (
+              <button className="btn" ref={backRef} onClick={() => nav(-1)}>Back to scores</button>
+            )}
+            {selected ? (
+              <>
+                <ScoreDetail key={selected.score.id} item={selected} config={configMap?.get(selected.score.configId)} trackCounts={trackCounts} />
+                <div className="row" style={{ marginTop: 16 }}>
+                  <Link className="btn" to={chartPath(selected.score)}>Chart details</Link>
+                  <Link className="btn" to={`/game/${selected.score.configId}`}>Game details</Link>
+                </div>
+              </>
+            ) : (
+              <p className="muted" role="status">{all ? 'Score not found.' : 'Loading score…'}</p>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

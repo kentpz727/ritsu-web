@@ -11,16 +11,10 @@ export function ScoreFormFields({
   f,
   errors,
   config,
-  showNoMetricsHint = false,
-  showFallbackHints = false,
 }: {
   f: ScoreFormController;
   errors: Record<string, string>;
   config: GameConfigData | null;
-  /** Manual entry explains an empty metric list; the edit dialog stays quiet. */
-  showNoMetricsHint?: boolean;
-  /** Manual entry explains computed accuracy/combo; the edit dialog omitted these hints. */
-  showFallbackHints?: boolean;
 }) {
   const hasMetrics =
     !!config &&
@@ -161,28 +155,16 @@ export function ScoreFormFields({
             )}
           </div>
         </>
-      ) : showNoMetricsHint && config ? (
-        <p className="muted">No custom metrics defined for {config.gameName} — add some in the BoxEditor.</p>
       ) : null}
 
       {f.computedMode && hasJudgments && f.computedAccuracy != null && (
         <p className="muted" style={{ marginTop: 8 }}>
-          Accuracy (weighted): <strong>{f.computedAccuracy.toFixed(2)}%</strong>
-        </p>
-      )}
-      {showFallbackHints && f.computedMode && !hasJudgments && (
-        <p className="muted" style={{ marginTop: 8 }}>
-          No accuracy on screen and no judgments defined — add judgments in the BoxEditor to compute accuracy.
+          Calculated accuracy: <strong>{f.computedAccuracy.toFixed(2)}%</strong>
         </p>
       )}
       {f.comboFallback && hasJudgments && f.fallbackCombo != null && (
         <p className="muted" style={{ marginTop: 8 }}>
-          Combo (hits, no combo box): <strong>{f.fallbackCombo}x</strong>
-        </p>
-      )}
-      {showFallbackHints && f.comboFallback && !hasJudgments && (
-        <p className="muted" style={{ marginTop: 8 }}>
-          No combo box and no judgments defined — add judgments in the BoxEditor to derive combo.
+          Calculated combo: <strong>{f.fallbackCombo}x</strong>
         </p>
       )}
     </>

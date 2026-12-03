@@ -73,16 +73,17 @@ box editor are fetched on demand. `scripts/check-bundle.mjs` fails the build if 
 grows past its budget or references a lazy OCR marker (`worker-entry`, `ort-wasm`, `paddle-`,
 `tesseract`).
 
-| Route                               | Page               |
-| ----------------------------------- | ------------------ |
-| `/`                                 | `ScoresPage`       |
-| `/data`                             | `DataPage`         |
-| `/game/:configId`                   | `GameDetailsPage`  |
-| `/chart/:configId/:song/:diff/:val` | `ChartDetailsPage` |
-| `/configs`                          | `ConfigsPage`      |
-| `/editor/:configId?`                | `BoxEditorPage`    |
-| `/import`                           | `ImportPage`       |
-| `/debug`                            | `DebugPage`        |
+| Route                                  | Page               |
+| -------------------------------------- | ------------------ |
+| `/`                                    | `ScoresPage`       |
+| `/data`                                | `DataPage`         |
+| `/game/:configId`                      | `GameDetailsPage`  |
+| `/chart/:configId?song=…&diff=…&val=…` | `ChartDetailsPage` |
+| `/configs`                             | `ConfigsPage`      |
+| `/editor/:configId?`                   | `BoxEditorPage`    |
+| `/import`                              | `ImportPage`       |
+| `/manual`                              | `ManualEntryPage`  |
+| `/debug`                               | `DebugPage`        |
 
 ## Data layer
 
@@ -97,6 +98,8 @@ functions. Components never issue table queries directly for score data.
 - Writes go through `saveFullScore`, `updateFullScore`, `deleteScore`, `upsertConfig`,
   `softDeleteConfig`, `restoreConfig`, and `setGameIcon`. Multi-table writes use Dexie
   transactions.
+- A JSON restore commits its config and score writes together. Manual and OCR saves verify in
+  their write transaction that the original game config is still active.
 - `saveFullScore` deduplicates on the composite index
   `[configId+songTitle+difficultyName+difficultyVal]` plus exact `playTimestamp`.
 - Config deletion is a persistent soft delete: the row stays, its scores move to the sentinel

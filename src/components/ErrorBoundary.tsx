@@ -35,11 +35,7 @@ class PageErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     if (!this.state.error) return this.props.children;
     return (
       <div className="card" role="alert">
-        <h1 className="page-title">This screen hit an error</h1>
-        <p>
-          The page failed to render, but the rest of the app still works — use the navigation to
-          continue.
-        </p>
+        <h1 className="page-title">Couldn’t load this page</h1>
         <p className="muted">
           Route {this.props.route}: {this.state.error.message}
         </p>

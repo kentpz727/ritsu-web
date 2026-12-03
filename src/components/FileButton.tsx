@@ -9,7 +9,7 @@ type FileButtonProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'hid
  * A real button that opens the file picker. Native <label> + hidden input looks
  * like a button but cannot be reached with the keyboard (P-05).
  */
-export function FileButton({ className = 'btn', children, onChange, ...inputProps }: FileButtonProps) {
+export function FileButton({ className = 'btn', children, disabled, onChange, ...inputProps }: FileButtonProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   function handleChange(e: ChangeEvent<HTMLInputElement>) {
@@ -20,10 +20,10 @@ export function FileButton({ className = 'btn', children, onChange, ...inputProp
 
   return (
     <>
-      <button type="button" className={className} onClick={() => inputRef.current?.click()}>
+      <button type="button" className={className} disabled={disabled} onClick={() => inputRef.current?.click()}>
         {children}
       </button>
-      <input ref={inputRef} type="file" hidden {...inputProps} onChange={handleChange} />
+      <input ref={inputRef} type="file" hidden disabled={disabled} {...inputProps} onChange={handleChange} />
     </>
   );
 }

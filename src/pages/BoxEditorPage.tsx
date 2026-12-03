@@ -15,18 +15,8 @@ export default function BoxEditorPage() {
 
   return (
     <div>
-      <h1 className="page-title">BoxEditor {cfg ? `— ${cfg.gameName}` : ''}</h1>
-      <p className="muted">
-        Drag a box to move it, drag its corners to resize, or drag on empty canvas to draw a new box for the selected field.
-        Coordinates stay normalized <kbd>x y w h</kbd> (0–1), independent of image size. Press <kbd>Save rect</kbd> to persist.
-        Turn on the lock to make other fields' saved boxes unclickable while you work on the selected one.
-      </p>
-      <p className="muted" id="editor-keyboard-help">
-        Keyboard: Tab to the canvas, then use the arrow keys to move the selected box. Hold Ctrl (or Cmd) with an arrow to
-        resize it, and Shift for larger steps. Without a pointer, type the x / y / w / h values above and press{' '}
-        <kbd>Save rect</kbd> to create or update the box.
-      </p>
-      <p className="muted" id="editor-selected-status" aria-live="polite">
+      <h1 className="page-title">Screenshot boxes{cfg ? ` · ${cfg.gameName}` : ''}</h1>
+      <p className="sr-only" id="editor-selected-status" aria-live="polite">
         Selected box: <strong>{sel}</strong> — x {rect.x.toFixed(3)}, y {rect.y.toFixed(3)}, w {rect.w.toFixed(3)}, h{' '}
         {rect.h.toFixed(3)}
       </p>
@@ -55,7 +45,7 @@ export default function BoxEditorPage() {
             ))}
         </select>
         <button className="btn primary" onClick={ed.save} disabled={!cfg}>
-          Save rect
+          Save box
         </button>
         <label
           style={{ fontSize: 12 }}
@@ -88,6 +78,11 @@ export default function BoxEditorPage() {
           </label>
         ))}
       </div>
+      <details className="help">
+        <summary>Box controls</summary>
+        <p>Use Pan to scroll the screenshot. Switch to Edit boxes to draw, move, or resize a box.</p>
+        <p id="editor-keyboard-help">On the canvas, use the arrow keys to move, Ctrl or Cmd + arrows to resize, and Shift for larger steps. You can also enter coordinates from 0 to 1 above.</p>
+      </details>
       <BoxCanvas
         img={ed.img}
         sel={sel}

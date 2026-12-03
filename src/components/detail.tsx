@@ -33,13 +33,14 @@ export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; c
   const showMetrics = !config || (config.metrics?.length ?? 0) > 0;
   return (
     <div className="detail">
-      <div className="row" style={{ marginBottom: 4 }}>
-        <span style={{ flex: 1 }} />
-        <button className="btn" onClick={() => setEditing(true)}>Edit</button>
+      <div className="row detail-heading">
+        <div>
+          <h2 className="song">{s.songTitle}</h2>
+          <div className="game">{item.gameName}</div>
+        </div>
+        <button className="btn" onClick={() => setEditing(true)}>Edit score</button>
       </div>
       {editing && <EditScoreDialog item={item} config={config} onClose={() => setEditing(false)} />}
-      <div className="song">{s.songTitle}</div>
-      <div className="game">{item.gameName}</div>
       <div className="hero-panel">
         {showRank && s.playRank !== '' && <div className="rank-badge">{s.playRank}</div>}
         <div>
@@ -51,7 +52,7 @@ export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; c
           )}
           {showAccuracy && <div style={{ fontSize: 16, marginTop: 6 }}>{s.accuracy.toFixed(2)}% Accuracy</div>}
           {showScoreRow && (
-            <div style={{ color: 'rgba(255,255,255,.49)', fontSize: 14 }}>
+            <div style={{ color: 'var(--muted)', fontSize: 14 }}>
               {showScore ? s.totalScore.toLocaleString() : null}
               {showScore && showCombo ? ' - ' : null}
               {showCombo ? `${s.maxCombo}x Combo` : null}

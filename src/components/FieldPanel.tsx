@@ -15,18 +15,13 @@ export function FieldPanel({ ed }: { ed: BoxEditorController }) {
   return (
     <>
       <div className="card" style={{ marginTop: 16 }}>
-        <h2>Generic slots</h2>
-        <p className="muted">
-          Title, score, combo, accuracy, difficulty, level, rank. Clearing one removes it for this
-          game — it will no longer display or OCR. Re-select a cleared slot and draw/save a box to
-          restore it.
-        </p>
+        <h2>Score fields</h2>
         {GENERIC_SLOTS.map(({ key, label }) => {
           const isSet = cfg ? (cfg as unknown as Record<string, OcrRect | null>)[key] != null : false;
           return (
             <div className="board-row" key={key}>
               <span className="mini">
-                {label} <span className="mini-sub">({key})</span>
+                {label}
               </span>
               <span className="mini-sub" style={{ marginLeft: 'auto' }}>
                 {isSet ? 'Set' : 'Cleared'}
@@ -36,7 +31,7 @@ export function FieldPanel({ ed }: { ed: BoxEditorController }) {
               </button>
               {isSet ? (
                 <button className="btn" onClick={() => ed.clearSlot(key)}>
-                  Delete
+                  Clear
                 </button>
               ) : (
                 <button className="btn" onClick={() => ed.restoreSlot(key)}>
@@ -66,22 +61,15 @@ export function FieldPanel({ ed }: { ed: BoxEditorController }) {
         </div>
       </div>
 
-      <div className="card">
-        <h2>Weighted accuracy &amp; combo</h2>
-        <p className="muted">
-          Accuracy is <kbd>Σ(value × weight) ÷ Σ(value) × 100</kbd> over all judgments, so Perfect
-          counts fully while lower grades contribute only their weight — tune each weight below
-          (miss stays in the total at weight 0). An OCR&apos;d accuracy (accuracy box set) always
-          wins over this. When the game has no combo box, combo falls back to hits. Tick which
-          judgment counts as the miss below.
-        </p>
-      </div>
-
       {(['Judgment', 'Metric', 'Misc'] as const).map((cat) => (
         <div className="card" key={cat}>
-          <h2>
-            {cat}s {cat === 'Judgment' && <span className="muted">— weight 1 is a full hit</span>}
-          </h2>
+          <h2>{cat === 'Misc' ? 'Other fields' : `${cat}s`}</h2>
+          {cat === 'Judgment' && (
+            <details className="help">
+              <summary>How weights work</summary>
+              <p>Without OCR accuracy, accuracy is the weighted average of judgments. Weight 1 is a full hit; a miss has weight 0. Without a combo box, combo counts hits.</p>
+            </details>
+          )}
           {cat === 'Judgment' && (cfg?.judgments?.length ?? 0) >= 2 && (
             <div className="row" style={{ marginBottom: 8 }}>
               <button
@@ -165,16 +153,13 @@ export function FieldPanel({ ed }: { ed: BoxEditorController }) {
             </div>
           ))}
           {(cfg?.[listKeyOf(cat)] ?? []).length === 0 && (
-            <p className="muted">
-              No {cat.toLowerCase()} fields — this section will not display for {cfg?.gameName}.
-            </p>
+            <p className="muted">None added.</p>
           )}
         </div>
       ))}
 
       <div className="card">
-        <h2>Add metric</h2>
-        <p className="muted">Pick a generic preset or define a game-specific one. Keys must be unique per game.</p>
+        <h2>Add a field</h2>
         <div className="row">
           <label style={{ fontSize: 12, flex: '2 1 220px' }}>
             Preset

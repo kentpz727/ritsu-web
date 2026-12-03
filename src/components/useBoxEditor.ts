@@ -53,7 +53,7 @@ export interface BoxEditorController {
   onFile: (f: File) => void;
   onPointerDown: (e: React.PointerEvent<HTMLCanvasElement>) => void;
   onPointerMove: (e: React.PointerEvent<HTMLCanvasElement>) => void;
-  endDrag: () => void;
+  endDrag: (e: React.PointerEvent<HTMLCanvasElement>) => void;
   onCanvasKeyDown: (e: React.KeyboardEvent<HTMLCanvasElement>) => void;
   save: () => Promise<void>;
   updateField: (cat: ConfigCategory, idx: number, patch: Partial<ConfigField>) => void;
@@ -80,6 +80,7 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
   const [msg, setMsg] = useState('');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const pointerRef = useRef<number | null>(null);
   // Add-field form state.
   const [presetIdx, setPresetIdx] = useState<number>(0);
   const [addCat, setAddCat] = useState<ConfigCategory>('Judgment');
@@ -173,9 +174,8 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
   // frame rather than starving until the pointer pauses.
   const paintRef = useRef({ img, cfg, sel, rect, lockOthers });
   const frameRef = useRef<number | null>(null);
-  useEffect(() => {
-    paintRef.current = { img, cfg, sel, rect, lockOthers };
-    if (!img || frameRef.current != null) return;
+  const queuePaint = useCallback(() => {
+    if (frameRef.current != null) return;
     frameRef.current = requestAnimationFrame(() => {
       frameRef.current = null;
       const latest = paintRef.current;
@@ -189,7 +189,12 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(image, 0, 0);
       const lineW = Math.max(2, image.naturalWidth * 0.003);
-      for (const { rect: r, color, key } of boxesFor(latest.cfg, latest.sel, latest.rect)) {
+      const bounds = canvas.getBoundingClientRect();
+      const handleSize = window.matchMedia('(any-pointer: coarse)').matches ? 16 : 10;
+      const sx = (handleSize * canvas.width) / Math.max(1, bounds.width);
+      const sy = (handleSize * canvas.height) / Math.max(1, bounds.height);
+      const boxes = boxesFor(latest.cfg, latest.sel, latest.rect);
+      for (const [i, { rect: r, color, key }] of boxes.entries()) {
         const px = r.x * image.naturalWidth;
         const py = r.y * image.naturalHeight;
         const pw = r.w * image.naturalWidth;
@@ -202,18 +207,30 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
         ctx.fillStyle = color;
         ctx.font = '16px Poppins';
         ctx.fillText(key === latest.sel ? `${key} (draft)` : key, px + 4, py - 4);
-        if (key === latest.sel) {
+        if (i === boxes.length - 1) {
           // Resize handles on the selected box.
-          const s = Math.max(6, image.naturalWidth * 0.008);
           ctx.fillStyle = color;
           for (const [hx, hy] of [[px, py], [px + pw, py], [px, py + ph], [px + pw, py + ph]]) {
-            ctx.fillRect(hx - s / 2, hy - s / 2, s, s);
+            ctx.fillRect(hx - sx / 2, hy - sy / 2, sx, sy);
           }
         }
         ctx.globalAlpha = 1;
       }
     });
-  }, [img, rect, cfg, sel, lockOthers]);
+  }, []);
+
+  useEffect(() => {
+    paintRef.current = { img, cfg, sel, rect, lockOthers };
+    if (img) queuePaint();
+  }, [img, rect, cfg, sel, lockOthers, queuePaint]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!img || !canvas) return;
+    const observer = new ResizeObserver(queuePaint);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [img, queuePaint]);
 
   useEffect(
     () => () => {
@@ -233,20 +250,23 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!img) return;
+    if (!img || !e.isPrimary || e.button !== 0 || pointerRef.current !== null) return;
     const canvas = canvasRef.current!;
     const norm = toNorm(e);
-    const scaleX = canvas.width / canvas.getBoundingClientRect().width;
-    const handleTol = (12 * scaleX) / canvas.width; // ~12 screen px in normalized units
-    const all = boxesFor(cfg, sel, rect);
-    if (lockOthers) {
+    const touch = e.pointerType === 'touch';
+    const bounds = canvas.getBoundingClientRect();
+    const radius = touch ? 22 : 12;
+    const tolerance = { x: radius / bounds.width, y: radius / bounds.height };
+    const all = boxesFor(cfg, sel, rect).filter((box, i, boxes) => box.key !== sel || i === boxes.length - 1);
+    const hit = hitTest(all, sel, norm, tolerance, lockOthers, touch);
+    if (lockOthers && !hit) {
       // Locked: clicks on other fields' saved boxes are completely ignored —
       // no select, no drag, no overwrite. Empty canvas still draws as usual.
-      const other = hitTest(all, sel, norm, handleTol, false);
+      const other = hitTest(all, sel, norm, tolerance, false, touch);
       if (other && other.key !== sel) return;
     }
     canvas.setPointerCapture(e.pointerId);
-    const hit = hitTest(all, sel, norm, handleTol, lockOthers);
+    pointerRef.current = e.pointerId;
     if (hit) {
       if (hit.key !== sel) {
         setSel(hit.key);
@@ -280,14 +300,16 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
-    if (!img) return;
+    if (!img || !e.isPrimary || (pointerRef.current !== null && pointerRef.current !== e.pointerId)) return;
     const drag = dragRef.current;
     const norm = toNorm(e);
     if (!drag) {
       // Hover cursor feedback (locked boxes never show an interactive cursor).
       const canvas = canvasRef.current!;
-      const scaleX = canvas.width / canvas.getBoundingClientRect().width;
-      const hit = hitTest(boxesFor(cfg, sel, rect), sel, norm, (12 * scaleX) / canvas.width, lockOthers);
+      if (e.pointerType === 'touch') return;
+      const { width, height } = canvas.getBoundingClientRect();
+      const all = boxesFor(cfg, sel, rect).filter((box, i, boxes) => box.key !== sel || i === boxes.length - 1);
+      const hit = hitTest(all, sel, norm, { x: 12 / width, y: 12 / height }, lockOthers);
       setCursor(cursorFor(hit?.mode ?? null));
       return;
     }
@@ -295,7 +317,10 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
     setCursor(cursorFor(drag.mode, true));
   }
 
-  function endDrag() {
+  function endDrag(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (e.pointerId !== pointerRef.current) return;
+    pointerRef.current = null;
+    if (e.type === 'pointercancel' && dragRef.current) setRect(dragRef.current.startRect);
     dragRef.current = null;
     setCursor('crosshair');
   }

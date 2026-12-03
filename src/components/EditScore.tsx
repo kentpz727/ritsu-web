@@ -79,10 +79,9 @@ export function EditScoreDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h2>Edit score — {item.score.songTitle}</h2>
-        <p className="muted">Change anything; invalid values block saving and are flagged below.</p>
         {!config && (
           <p className="muted">
-            Game config missing — generic fields stay editable, saved metrics are preserved untouched.
+            Game config missing. Saved metrics won’t change.
           </p>
         )}
         <ScoreFormFields f={f} errors={errors} config={config ?? null} />

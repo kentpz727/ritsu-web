@@ -85,21 +85,25 @@ the full policy.
 
 The app uses hash routing, so a static host needs no rewrite rules.
 
-| Route                                | Purpose                                                    |
-| ------------------------------------ | ---------------------------------------------------------- |
-| `#/`                                 | Score library, filters, pagination, manual entry           |
-| `#/data`                             | Backup/restore, JSON and CSV export, data repair/debugging |
-| `#/game/:configId`                   | One game's local rankings and charts                       |
-| `#/chart/:configId/:song/:diff/:val` | One chart's local rankings and score history               |
-| `#/configs`                          | Game configs: import, edit, delete/restore, logos          |
-| `#/editor/:configId?`                | Screenshot box editor                                      |
-| `#/import`                           | Bulk screenshot OCR import                                 |
-| `#/debug`                            | OCR bench, raw data inspection, clear/export tools         |
+| Route                                   | Purpose                                                    |
+| --------------------------------------- | ---------------------------------------------------------- |
+| `#/`                                    | Score library, filters, pagination, manual entry           |
+| `#/data`                                | Backup/restore, JSON and CSV export, data repair/debugging |
+| `#/game/:configId`                      | One game's local rankings and charts                       |
+| `#/chart/:configId?song=…&diff=…&val=…` | One chart's local rankings and score history               |
+| `#/configs`                             | Game configs: import, edit, delete/restore, logos          |
+| `#/editor/:configId?`                   | Screenshot box editor                                      |
+| `#/import`                              | Bulk screenshot OCR import                                 |
+| `#/manual`                              | Add a score without OCR                                    |
+| `#/debug`                               | OCR bench, raw data inspection, clear/export tools         |
 
 Every route is lazy-loaded. Only the score library ships in the entry chunk; OCR, charts, and the
 editor load when opened.
 
 ## How scores are read
+
+On a phone, choose screenshots from the photo picker. You can pick several at once, even before
+choosing a game. Paste is optional and may require browser permission.
 
 1. Pick a game config. Its JSON declares fixed screenshot boxes for title, score, difficulty,
    rank, combo, and accuracy, plus optional game-specific fields.
@@ -117,7 +121,8 @@ semantics in [DATA_FORMAT.md](DATA_FORMAT.md#ocr-box-semantics).
 
 All data stays in the browser's IndexedDB database `RitsuDatabase`. Clearing site data deletes the
 library, so export a JSON backup from **Data and backups** before clearing storage or changing
-browsers. The JSON envelope contains both scores and their game configs; see
+browsers. Restore deleted game configs before exporting so their scores can be restored. Game logos
+aren't in the backup. The JSON envelope contains scores and active game configs; see
 [DATA_FORMAT.md](DATA_FORMAT.md#json-backup-format).
 
 No analytics, telemetry, or remote API is used. The only network requests are for OCR model and
@@ -125,10 +130,11 @@ wasm assets when OCR runs.
 
 ## Accessibility
 
-The editor is fully keyboard-operable: arrow keys move the selected box, Ctrl/Cmd + arrow keys
-resize it, and Shift makes both use 5% steps. File pickers are real buttons, all controls have
-visible focus, errors are announced through a live region, and a skip link targets the main
-content.
+On narrow screens, tapping a score opens its details. Back returns to the same page and scroll
+position in the list. In the box editor, switch between **Pan** and **Edit boxes** when zoomed in.
+In Edit mode, arrow keys move the selected box, Ctrl/Cmd + arrow keys resize it, and Shift makes
+both use 5% steps. File pickers are real buttons, controls have visible focus, errors are
+announced through a live region, and a skip link targets the main content.
 
 ## Licence
 

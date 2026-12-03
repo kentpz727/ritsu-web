@@ -74,22 +74,36 @@ export function hitTest(
   boxes: BoxSpec[],
   sel: string,
   norm: NormPoint,
-  handleTol: number,
+  tolerance: number | NormPoint,
   onlySelected = false,
+  selectedHandlesOnly = false,
 ): { key: string; mode: Exclude<DragMode, 'create'> } | null {
   const list = onlySelected ? boxes.filter((b) => b.key === sel) : boxes;
-  // Corners first (topmost box wins).
+  const { x: tx, y: ty } = typeof tolerance === 'number' ? { x: tolerance, y: tolerance } : tolerance;
+  // Corners first (topmost box wins); on a small box target the nearest corner.
   for (let i = list.length - 1; i >= 0; i--) {
     const { key, rect: r } = list[i];
+    if (selectedHandlesOnly && key !== sel) continue;
+    if (selectedHandlesOnly) {
+      // Keep the center draggable when the enlarged touch targets overlap.
+      const x = (norm.x - r.x) / r.w;
+      const y = (norm.y - r.y) / r.h;
+      if ((x > 1 / 3 && x < 2 / 3 && y >= 0 && y <= 1) || (y > 1 / 3 && y < 2 / 3 && x >= 0 && x <= 1)) {
+        return { key, mode: 'move' };
+      }
+    }
     const corners: Array<[number, number, Exclude<DragMode, 'create'>]> = [
       [r.x, r.y, 'nw'],
       [r.x + r.w, r.y, 'ne'],
       [r.x, r.y + r.h, 'sw'],
       [r.x + r.w, r.y + r.h, 'se'],
     ];
+    let nearest: { mode: Exclude<DragMode, 'create'>; distance: number } | undefined;
     for (const [cx, cy, mode] of corners) {
-      if (Math.abs(norm.x - cx) <= handleTol && Math.abs(norm.y - cy) <= handleTol) return { key, mode };
+      const distance = ((norm.x - cx) / tx) ** 2 + ((norm.y - cy) / ty) ** 2;
+      if (distance <= 1 && (!nearest || distance < nearest.distance)) nearest = { mode, distance };
     }
+    if (nearest) return { key, mode: nearest.mode };
   }
   for (let i = list.length - 1; i >= 0; i--) {
     const { key, rect: r } = list[i];
@@ -122,22 +136,25 @@ export function dragRect(drag: DragState, norm: NormPoint): OcrRect {
     if (x + next.w > 1) next.w = 1 - x;
     if (y + next.h > 1) next.h = 1 - y;
   } else {
+    // A touch can grab near a corner without snapping the corner to the finger.
+    const x = (mode === 'nw' || mode === 'sw' ? startRect.x : startRect.x + startRect.w) + (norm.x - startNorm.x);
+    const y = (mode === 'nw' || mode === 'ne' ? startRect.y : startRect.y + startRect.h) + (norm.y - startNorm.y);
     next = { ...startRect };
     if (mode === 'nw' || mode === 'sw') {
       const right = startRect.x + startRect.w;
-      next.x = Math.min(norm.x, right - MIN_SIZE);
+      next.x = Math.min(clamp01(x), right - MIN_SIZE);
       next.w = right - next.x;
     }
     if (mode === 'ne' || mode === 'se') {
-      next.w = Math.max(norm.x - startRect.x, MIN_SIZE);
+      next.w = Math.max(clamp01(x) - startRect.x, MIN_SIZE);
     }
     if (mode === 'nw' || mode === 'ne') {
       const bottom = startRect.y + startRect.h;
-      next.y = Math.min(norm.y, bottom - MIN_SIZE);
+      next.y = Math.min(clamp01(y), bottom - MIN_SIZE);
       next.h = bottom - next.y;
     }
     if (mode === 'sw' || mode === 'se') {
-      next.h = Math.max(norm.y - startRect.y, MIN_SIZE);
+      next.h = Math.max(clamp01(y) - startRect.y, MIN_SIZE);
     }
     next.x = clamp01(next.x);
     next.y = clamp01(next.y);

@@ -101,8 +101,7 @@ export default function ConfigsPage() {
 
   return (
     <div style={{ maxWidth: 720 }}>
-      <h1 className="page-title">Manage Configs</h1>
-      <p className="muted">Configs declare a game's metrics and screenshot boxes. Re-importing a newer version updates in place; existing logos are kept.</p>
+      <h1 className="page-title">Game configs</h1>
       {lastDeleted && (
         <p className="muted">
           Deleted {lastDeleted.name}; {lastDeleted.count} score{lastDeleted.count === 1 ? '' : 's'} unlinked.{' '}
@@ -116,7 +115,7 @@ export default function ConfigsPage() {
             <strong>{c.gameName}</strong>
             <span className="muted">v{c.configVersion}</span>
             <span style={{ flex: 1 }} />
-            <Link className="btn" to={`/editor/${c.id}`}>BoxEditor</Link>
+            <Link className="btn" to={`/editor/${c.id}`}>Edit boxes</Link>
             <FileButton
               accept="image/*"
               onChange={async (e) => {
@@ -148,7 +147,6 @@ export default function ConfigsPage() {
       {(deletedConfigs ?? []).length > 0 && (
         <div className="card">
           <h2>Recently deleted</h2>
-          <p className="muted">Deleted configs stay here until restored. Their scores are unlinked while deleted.</p>
           {(deletedConfigs ?? []).map((c) => (
             <div className="row" key={c.id} style={{ marginBottom: 8 }}>
               <strong>{c.gameName}</strong>
@@ -163,10 +161,10 @@ export default function ConfigsPage() {
         </div>
       )}
       <div className="card">
-        <h2>New / Import</h2>
+        <h2>Add a game</h2>
         <div className="row">
           <button className="btn primary" onClick={() => { setAddErr(''); setShowAdd(true); }}>Add config</button>
-          <FileButton accept=".json" onChange={(e) => e.target.files?.[0]?.text().then(importJson)}>Import file</FileButton>
+          <FileButton accept=".json" onChange={(e) => e.target.files?.[0]?.text().then(importJson)}>Import JSON</FileButton>
           <button className="btn" onClick={() => importJson(draft)}>Save draft</button>
         </div>
         <textarea className="input" rows={8} value={draft} onChange={(e) => setDraft(e.target.value)} style={{ marginTop: 12, fontFamily: 'monospace' }} aria-label="Config JSON" />
@@ -223,7 +221,6 @@ export default function ConfigsPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2>Add game config</h2>
-            <p className="muted">Start blank, then shape its metrics, boxes, and logo in the BoxEditor.</p>
             <label style={{ fontSize: 12, display: 'block', marginBottom: 12 }}>Game name
               <input
                 className="input"

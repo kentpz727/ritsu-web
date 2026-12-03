@@ -1,3 +1,4 @@
+import type { MouseEventHandler } from 'react';
 import { useScoreSnapshot } from '../lib/db/scoreCache.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
 import { timeAgo, formatPlayTime } from '../lib/calc/dates.ts';
@@ -20,7 +21,7 @@ export function ScoreListItem({
 }: {
   item: FullScore;
   selected?: boolean;
-  onSelect: () => void;
+  onSelect: MouseEventHandler<HTMLButtonElement>;
   /** Game config — hides rank/accuracy/level segments the game deleted. */
   config?: GameConfigData | null;
 }) {
@@ -35,7 +36,7 @@ export function ScoreListItem({
     showAccuracy ? `${s.accuracy.toFixed(2)}%` : null,
   ].filter(Boolean);
   return (
-    <button className={`score-card${selected ? ' selected' : ''}`} onClick={onSelect}>
+    <button className={`score-card${selected ? ' selected' : ''}`} aria-pressed={selected} onClick={onSelect}>
       <GameIcon configId={item.score.configId} label={s.songTitle} />
       <span>
         <div className="t1">{s.songTitle}</div>
@@ -43,7 +44,6 @@ export function ScoreListItem({
         <div className="t2">{segments.join(' - ')}</div>
         <div className="t3">{timeAgo(s.playTimestamp)}, {formatPlayTime(s.playTimestamp)}</div>
       </span>
-      <span className="more">•••</span>
     </button>
   );
 }

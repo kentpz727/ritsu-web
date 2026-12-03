@@ -1,49 +1,47 @@
-import React, { useEffect } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { filesFromClipboard, publishPastedFiles } from '../lib/pasteBus.ts';
 import { RouteErrorBoundary } from './ErrorBoundary.tsx';
 
 export function TopBar() {
-  const nav = useNavigate();
   return (
     <header className="topbar">
-      <button
-        className="brand"
-        title="Scores"
-        onClick={() => nav('/')}
-        style={{ background: 'none', border: 'none', color: 'inherit', font: 'inherit', cursor: 'pointer', padding: 0 }}
-      >
-        <span className="kanji">律</span>
-        <span>Ritsu Web</span>
-      </button>
-      <div className="spacer" />
-      <button className="icon-btn" title="Data and backups" aria-label="Data and backups" onClick={() => nav('/data')}>◉</button>
-      <button className="icon-btn" title="Debug" aria-label="Debug tools" onClick={() => nav('/debug')}>🛠</button>
-      <button className="icon-btn" title="Settings" aria-label="Manage game configs" onClick={() => nav('/configs')}>⚙</button>
+      <div className="topbar-inner">
+        <Link className="brand" to="/">
+          <span className="kanji" aria-hidden="true">律</span>
+          Ritsu Web
+        </Link>
+        <nav className="tools-nav" aria-label="Tools">
+          <NavLink to="/configs">Game configs</NavLink>
+          <NavLink to="/debug">Debug</NavLink>
+        </nav>
+      </div>
     </header>
   );
 }
 
-export function BottomNav() {
+export function BottomNav({ fieldFocused }: { fieldFocused: boolean }) {
   return (
-    <nav className="bottomnav" aria-label="Primary">
-      <NavLink to="/" className={({ isActive }) => (isActive ? 'active' : '')}>
-        <span className="pill-btn">♫</span>
-        <span>Scores</span>
-      </NavLink>
-      <NavLink to="/import" title="Import / OCR" aria-label="Import screenshots with OCR">
-        <span className="fab">📷</span>
-      </NavLink>
-      <NavLink to="/data" className={({ isActive }) => (isActive ? 'active' : '')}>
-        <span className="pill-btn">📊</span>
-        <span>Data</span>
-      </NavLink>
+    <nav className={fieldFocused ? 'bottomnav field-focused' : 'bottomnav'} aria-label="Primary">
+      <NavLink to="/" end>Scores</NavLink>
+      <NavLink to="/import" className="import-nav">Import</NavLink>
+      <NavLink to="/data">Data</NavLink>
     </nav>
   );
 }
 
+function opensKeyboard(target: EventTarget | null) {
+  if (target instanceof HTMLInputElement) {
+    return !target.readOnly && ['text', 'search', 'number', 'email', 'tel', 'url', 'password', 'date', 'datetime-local', 'week'].includes(target.type);
+  }
+  if (target instanceof HTMLTextAreaElement) return !target.readOnly;
+  return target instanceof HTMLElement && target.isContentEditable;
+}
+
 export function Layout() {
   const nav = useNavigate();
+  const { key } = useLocation();
+  const [fieldLocation, setFieldLocation] = useState<string>();
   // Global screenshot paste: Print Screen -> Ctrl+V anywhere (outside text
   // inputs) sends clipboard images straight to Import — no file needed.
   useEffect(() => {
@@ -72,14 +70,20 @@ export function Layout() {
         Skip to content
       </a>
       <TopBar />
-      <main className="layout" id="main-content" tabIndex={-1}>
+      <main
+        className="layout"
+        id="main-content"
+        tabIndex={-1}
+        onFocusCapture={(e) => setFieldLocation(opensKeyboard(e.target) ? key : undefined)}
+        onBlurCapture={() => setFieldLocation(undefined)}
+      >
         <RouteErrorBoundary>
           <React.Suspense fallback={<p className="muted" role="status">Loading…</p>}>
             <Outlet />
           </React.Suspense>
         </RouteErrorBoundary>
       </main>
-      <BottomNav />
+      <BottomNav fieldFocused={fieldLocation === key} />
     </React.Fragment>
   );
 }

@@ -1,15 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useFullScores } from '../components/scores.tsx';
 import { MetricGraph } from '../components/detail.tsx';
 import { timeAgo } from '../lib/calc/dates.ts';
+import { chartPath } from '../lib/chartRoute.ts';
+import type { FullScore } from '../lib/db/dexie.ts';
+
+const EMPTY_SCORES: FullScore[] = [];
 
 export default function ChartDetailsPage() {
   const { configId, song, diff, val } = useParams();
-  const all = useFullScores() ?? [];
-  const songTitle = decodeURIComponent(song ?? '');
-  const diffName = decodeURIComponent(diff ?? '');
-  const diffVal = decodeURIComponent(val ?? '');
+  const [query] = useSearchParams();
+  const all = useFullScores() ?? EMPTY_SCORES;
+  const songTitle = song ?? query.get('song') ?? '';
+  const diffName = diff ?? query.get('diff') ?? '';
+  const diffVal = val ?? query.get('val') ?? '';
   const rows = useMemo(
     () =>
       all.filter(
@@ -22,8 +27,17 @@ export default function ChartDetailsPage() {
     [all, configId, songTitle, diffName, diffVal],
   );
   const others = useMemo(
-    () => all.filter((f) => String(f.score.configId) === String(configId) && f.score.songTitle === songTitle && !rows.includes(f)),
-    [all, configId, songTitle, rows],
+    () => {
+      const unique = new Map<string, (typeof all)[number]>();
+      for (const f of all) {
+        const s = f.score;
+        if (String(s.configId) !== configId || s.songTitle !== songTitle) continue;
+        if (s.difficultyName === diffName && s.difficultyVal === diffVal) continue;
+        unique.set(chartPath(s), f);
+      }
+      return [...unique.entries()];
+    },
+    [all, configId, songTitle, diffName, diffVal],
   );
   // Android ChartDetailsScreen parity: rankings sort by metric desc (default Score).
   const [sortMode, setSortMode] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO'>('SCORE');
@@ -34,10 +48,10 @@ export default function ChartDetailsPage() {
 
   return (
     <div style={{ maxWidth: 640 }}>
-      <Link to="/">✕</Link>
+      <Link to="/">Back to scores</Link>
       <h1 className="page-title">Chart Details</h1>
       <h2>{songTitle} [{diffName}]</h2>
-      <p className="muted">{rows[0]?.gameName ?? ''}</p>
+      {rows[0] && <p className="muted">{rows[0].gameName}</p>}
       <h3>Graphs</h3>
       <MetricGraph
         series={[{ name: `${songTitle} [${diffName} ${diffVal}]`, scores: rows.map((r) => r.score) }]}
@@ -72,10 +86,9 @@ export default function ChartDetailsPage() {
         </div>
       ))}
       {rows.length === 0 && <p className="muted">No records for this chart yet.</p>}
-      <h3>Other Difficulties</h3>
-      {others.length === 0 && <p className="muted">No other difficulty records found.</p>}
-      {others.map((r) => (
-        <div key={r.score.id}><Link to={`/chart/${r.score.configId}/${encodeURIComponent(r.score.songTitle)}/${encodeURIComponent(r.score.difficultyName)}/${encodeURIComponent(r.score.difficultyVal)}`}>
+      {others.length > 0 && <h3>Other difficulties</h3>}
+      {others.map(([path, r]) => (
+        <div key={path}><Link to={path}>
           [{r.score.difficultyName}] - {r.score.difficultyVal}*
         </Link></div>
       ))}

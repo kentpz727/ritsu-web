@@ -7,6 +7,8 @@ import {
   importFromJson,
   listConfigs,
   saveFullScore,
+  saveFullScoreForActiveConfig,
+  softDeleteConfig,
   upsertConfig,
 } from '../../src/lib/db/dexie.ts';
 import { parseGameConfig } from '../../src/lib/config/types.ts';
@@ -219,5 +221,32 @@ describe('P-01 backup/restore round trip', () => {
     const report = await importFromJson(JSON.stringify(payload));
     expect(report).toEqual({ imported: 0, skipped: 0, skippedGames: [], duplicates: 0, configsImported: 1 });
     expect((await listConfigs()).map((c) => c.gameName)).toEqual(['Good']);
+  });
+
+  it('rolls back configs, scores, and details when a later backup row is invalid', async () => {
+    const originalId = await upsertConfig('Game B', JSON.stringify(CONFIG_B), 2);
+    await saveFullScore({ ...scoreFor(1, 0), configId: originalId });
+    const payload = {
+      gameConfigs: [{ gameName: 'Game A', configData: JSON.stringify(CONFIG_A), configVersion: 3 }],
+      scores: [
+        { ...scoreFor(0, 0), gameName: 'Game A' },
+        { ...scoreFor(0, 1), gameName: 'Game A', details: [null] },
+      ],
+    };
+
+    await expect(importFromJson(JSON.stringify(payload))).rejects.toThrow('Invalid score details at row 2');
+    expect((await listConfigs()).map((c) => c.gameName)).toEqual(['Game B']);
+    expect((await fullScores()).map((f) => f.score.songTitle)).toEqual(['Game B Song 0']);
+    expect(await db.score_details.count()).toBe(2);
+  });
+
+  it('rejects a staged score if its original game is deleted before save', async () => {
+    const configId = await upsertConfig('Game A', JSON.stringify(CONFIG_A), 3);
+    await saveFullScoreForActiveConfig({ ...scoreFor(0, 0), configId });
+    await softDeleteConfig(configId);
+
+    await expect(saveFullScoreForActiveConfig({ ...scoreFor(0, 1), configId })).rejects.toThrow('no longer active');
+    expect(await db.generic_scores.count()).toBe(1);
+    expect(await db.score_details.count()).toBe(2);
   });
 });

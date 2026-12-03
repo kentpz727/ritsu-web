@@ -143,9 +143,18 @@ export interface SaveScoreResult {
   duplicate: boolean;
 }
 
-export async function saveFullScore(
-  input: Omit<ScoreRow, 'id' | 'importTimestamp'> & { details: Array<Omit<ScoreDetailRow, 'detailId' | 'scoreId'>> },
-): Promise<SaveScoreResult> {
+type NewScore = Omit<ScoreRow, 'id' | 'importTimestamp'> & { details: Array<Omit<ScoreDetailRow, 'detailId' | 'scoreId'>> };
+
+/** Guard UI saves against a game config being removed in another tab. */
+export async function saveFullScoreForActiveConfig(input: NewScore): Promise<SaveScoreResult> {
+  return db.transaction('rw', db.game_configs, db.generic_scores, db.score_details, async () => {
+    const config = await db.game_configs.get(input.configId);
+    if (!config || config.deletedAt != null) throw new Error('This game config is no longer active.');
+    return saveFullScore(input);
+  });
+}
+
+export async function saveFullScore(input: NewScore): Promise<SaveScoreResult> {
   return db.transaction('rw', db.generic_scores, db.score_details, async () => {
     // P-09: the composite index makes a re-import lookup cheap. A score is the
     // same play when game, song, difficulty, and play time all match.
@@ -328,7 +337,7 @@ export interface ExportPayload {
 }
 
 export async function exportToJson(): Promise<string> {
-  const [full, configs] = await Promise.all([fullScores(), listConfigs()]);
+  const { scores: full, configs } = await readScoreSnapshot();
   const payload: ExportPayload = {
     schemaVersion: 2,
     exportTimestamp: Date.now(),
@@ -369,13 +378,18 @@ export interface ImportReport {
 
 /** Android parity: scores whose game has no local config are SKIPPED (never stub-created). */
 export async function importFromJson(json: string): Promise<ImportReport> {
-  const raw = JSON.parse(json) as Partial<ExportPayload> & {
-    timestamp?: number;
-    scores?: Array<Record<string, unknown>>;
+  const raw: unknown = JSON.parse(json);
+  if (!raw || typeof raw !== 'object' || !('scores' in raw) || !Array.isArray(raw.scores)) {
+    throw new Error('Invalid Ritsu JSON export');
+  }
+  return db.transaction('rw', db.game_configs, db.generic_scores, db.score_details, () => restoreBackup(raw));
+}
+
+async function restoreBackup(payload: object): Promise<ImportReport> {
+  const raw = payload as {
+    scores: unknown[];
     gameConfigs?: unknown;
   };
-  const list = Array.isArray(raw.scores) ? raw.scores : null;
-  if (!list) throw new Error('Invalid Ritsu JSON export');
 
   // Schema v2: restore configs first so every score can resolve its game on a
   // fresh profile. Older payloads (no gameConfigs) keep the Android behavior.
@@ -397,7 +411,8 @@ export async function importFromJson(json: string): Promise<ImportReport> {
   let imported = 0;
   let duplicates = 0;
   const skippedGames = new Set<string>();
-  for (const s of list) {
+  for (const [index, s] of raw.scores.entries()) {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error(`Invalid score at row ${index + 1}`);
     // Android nested shape, or legacy flat web shape.
     const nested = s as unknown as ExportPayload['scores'][number];
     const flat = s as unknown as ScoreRow & { details?: ScoreDetailRow[]; gameName?: string };
@@ -409,6 +424,9 @@ export async function importFromJson(json: string): Promise<ImportReport> {
       continue;
     }
     const details = (nested.details ?? flat.details ?? []) as Array<{ key: string; value: string; category: string }>;
+    if (!Array.isArray(details) || details.some((d) => !d || typeof d !== 'object' || Array.isArray(d))) {
+      throw new Error(`Invalid score details at row ${index + 1}`);
+    }
     const saved = await saveFullScore({
       configId,
       songTitle: String(g.songTitle ?? 'Unknown'),

@@ -7,6 +7,8 @@ import { errorMessage, logError } from '../lib/errors.ts';
 import { ScoreFormFields } from './ScoreFormFields.tsx';
 import { useToast } from './toast.ts';
 import { useScoreForm } from './useScoreForm.ts';
+import { MaterialIcon } from './Icon.tsx';
+import { OopsieState } from './OopsieState.tsx';
 
 const errStyle = { color: '#ff9d9d', fontSize: 11 } as const;
 
@@ -57,7 +59,17 @@ export function ManualEntryForm() {
 
   return (
     <div className="card">
-      {configs?.length === 0 && <p><Link to="/configs">Add a game</Link> to get started.</p>}
+      {configs?.length === 0 && (
+        <OopsieState
+          compact
+          message="No game configs yet."
+          actions={
+            <Link className="btn primary" to="/configs">
+              <MaterialIcon name="games" />Add a game
+            </Link>
+          }
+        />
+      )}
       <div className="row" style={{ marginBottom: 12 }}>
         <select
           className="input"
@@ -77,7 +89,7 @@ export function ManualEntryForm() {
       <ScoreFormFields f={f} errors={errors} config={selectedCfg} />
       <div className="row" style={{ marginTop: 12 }}>
         <button className="btn primary" onClick={saveManual} disabled={!selectedCfg}>
-          Save score
+          <MaterialIcon name="save" />Save score
         </button>
       </div>
     </div>

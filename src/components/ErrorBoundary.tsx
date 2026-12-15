@@ -31,23 +31,25 @@ class PageErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     });
   }
 
+  reset = () => this.setState({ error: null });
+
   render() {
     if (!this.state.error) return this.props.children;
     return (
       <div className="card oopsie-state" role="alert">
-        <img className="oopsie-img" src="/oopsie.png" alt="" width={124} height={124} />
+        <img className="oopsie-img" src="/oopsie.png" alt="" />
         <h1 className="oopsie-title">Couldn’t load this page</h1>
         <p className="oopsie-msg muted">
-          Route {this.props.route}: {this.state.error.message}
+          {this.props.route}: {this.state.error.message}
         </p>
         <div className="row oopsie-actions">
-          <button className="btn primary" onClick={() => this.setState({ error: null })}>
+          <button className="btn primary" onClick={this.reset}>
             Try again
           </button>
-          <Link className="btn" to="/" onClick={() => this.setState({ error: null })}>
+          <Link className="btn" to="/" onClick={this.reset}>
             Back to scores
           </Link>
-          <button className="btn" onClick={() => window.location.reload()}>
+          <button className="btn" onClick={() => location.reload()}>
             Reload app
           </button>
         </div>

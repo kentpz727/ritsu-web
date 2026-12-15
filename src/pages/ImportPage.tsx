@@ -13,6 +13,8 @@ import { parseGameConfig, type GameConfigData } from '../lib/config/types.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import { subscribePastedFiles } from '../lib/pasteBus.ts';
 import { FileButton } from '../components/FileButton.tsx';
+import { MaterialIcon } from '../components/Icon.tsx';
+import { OopsieState } from '../components/OopsieState.tsx';
 
 interface Job {
   id: number;
@@ -272,17 +274,27 @@ export default function ImportPage() {
               else stageFiles(files);
             }}
           >
-            Choose screenshots
+            <MaterialIcon name="photo_library" />Choose screenshots
           </FileButton>
           <div className="row">
-            <button className="btn" onClick={pasteFromClipboard}>Paste screenshot</button>
-            <Link className="btn" to="/manual">Enter manually</Link>
+            <button className="btn" onClick={pasteFromClipboard}>
+              <MaterialIcon name="upload" />Paste screenshot
+            </button>
+            <Link className="btn" to="/manual">
+              <MaterialIcon name="edit" />Enter manually
+            </Link>
           </div>
         </div>
         {configs?.length === 0 && (
-          <p>
-            <Link to="/configs">Add a game</Link> to get started.
-          </p>
+          <OopsieState
+            compact
+            message="No game configs yet."
+            actions={
+              <Link className="btn primary" to="/configs">
+                <MaterialIcon name="games" />Add a game
+              </Link>
+            }
+          />
         )}
         {canImport && <p className="muted">Complete reads save automatically.</p>}
         {busy && (

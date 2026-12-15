@@ -151,10 +151,14 @@ export function TopScoresCard({
   scores,
   configMap,
   limit = 5,
+  sortMode = 'ACCURACY',
+  onSortChange,
 }: {
   scores: FullScore[];
   configMap?: Map<number, GameConfigData>;
   limit?: number;
+  sortMode?: 'ACCURACY' | 'COMBO';
+  onSortChange?: (mode: 'ACCURACY' | 'COMBO') => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? scores : scores.slice(0, limit);
@@ -162,7 +166,7 @@ export function TopScoresCard({
     <SummaryCard
       title="Top scores"
       icon="emoji_events"
-      subtitle="by accuracy"
+      subtitle={sortMode === 'COMBO' ? 'by combo' : 'by accuracy'}
       action={
         scores.length > limit ? (
           <button className="more-link" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
@@ -171,6 +175,20 @@ export function TopScoresCard({
         ) : undefined
       }
     >
+      {onSortChange && (
+        <div className="row" style={{ marginBottom: 8 }}>
+          {(['ACCURACY', 'COMBO'] as const).map((m) => (
+            <button
+              key={m}
+              className="more-link"
+              aria-pressed={sortMode === m}
+              onClick={() => onSortChange(m)}
+            >
+              {m === 'ACCURACY' ? 'Accuracy' : 'Combo'}
+            </button>
+          ))}
+        </div>
+      )}
       {shown.map((f) => {
         const cfg = configMap?.get(f.score.configId);
         const showRank = isRankEnabled(cfg);
@@ -178,6 +196,7 @@ export function TopScoresCard({
         const showLevel = hasSlot(cfg, 'difficultyValRect');
         const sub = [
           showLevel ? f.score.difficultyVal : null,
+          sortMode === 'COMBO' ? `${f.score.maxCombo}x Combo` : null,
           showAccuracy ? `${f.score.accuracy.toFixed(2)}% Accuracy` : null,
           showRank ? `${f.score.playRank} Rank` : null,
         ].filter(Boolean).join(', ');

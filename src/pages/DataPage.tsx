@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFullScores, useConfigMap } from '../components/scores.tsx';
 import { FileButton } from '../components/FileButton.tsx';
@@ -6,9 +6,11 @@ import { MetricGraph } from '../components/detail.tsx';
 import { monthKey, monthLabel } from '../lib/calc/dates.ts';
 import { rankingValue } from '../lib/calc/scoring.ts';
 import { chartPath } from '../lib/chartRoute.ts';
+import { hasSlot, isAccuracyEnabled, isRankEnabled } from '../lib/config/types.ts';
 import { clearAllData, downloadFile, exportToCsv, exportToJson, importFromJson } from '../lib/db/dexie.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
+import { renderSummaryPng } from '../lib/summaryExport.ts';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { ActivityCard, SummaryCard, TopChartsCard, TopGamesCard, TopScoresCard } from '../components/SummaryCards.tsx';
 
@@ -72,6 +74,15 @@ export default function DataPage() {
   const [toStr, setToStr] = useState(() => toDateInputValue(Date.now()));
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scoreSort, setScoreSort] = useState<'ACCURACY' | 'COMBO'>('ACCURACY');
+  const [summaryPreview, setSummaryPreview] = useState<{ url: string; blob: Blob } | null>(null);
+  const summaryDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (summaryPreview) URL.revokeObjectURL(summaryPreview.url);
+    };
+  }, [summaryPreview]);
 
   // Scores + graph buckets for the selected granularity. Every branch uses the
   // user's local calendar days, so the graph always matches what the picker shows.
@@ -226,10 +237,10 @@ export default function DataPage() {
         const n = Number(d.value);
         if (Number.isFinite(n)) counts[d.key] = (counts[d.key] ?? 0) + n;
       }
-      return { f, v: rankingValue(counts, cfg, f.score, 'ACCURACY') };
+      return { f, v: rankingValue(counts, cfg, f.score, scoreSort) };
     });
     return scored.sort((a, b) => b.v - a.v).slice(0, 20).map((s) => s.f);
-  }, [period, configMap]);
+  }, [period, configMap, scoreSort]);
 
   // Same split-series treatment as game details: one connected line per game.
   const gameSeries = useMemo(() => {
@@ -253,6 +264,88 @@ export default function DataPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  const periodLabel = useMemo(() => {
+    if (mode === 'day') return dayStr;
+    if (mode === 'week') return weekStr;
+    if (mode === 'month') return monthLabel(new Date(`${month}-02T12:00:00`).getTime());
+    if (mode === 'year') return String(year);
+    return `${fromStr} → ${toStr}`;
+  }, [mode, dayStr, weekStr, month, year, fromStr, toStr]);
+
+  async function openSummaryPreview() {
+    setBusy(true);
+    try {
+      const blob = await renderSummaryPng({
+        periodLabel,
+        totalPlays: period.list.length,
+        scoreSortLabel: scoreSort === 'COMBO' ? 'by combo' : 'by accuracy',
+        topGames: games.map((g) => ({ name: g.name, plays: g.plays })),
+        topScores: topScores.slice(0, 4).map((f) => {
+          const cfg = configMap?.get(f.score.configId);
+          const showRank = isRankEnabled(cfg);
+          const showAccuracy = isAccuracyEnabled(cfg);
+          const showLevel = hasSlot(cfg, 'difficultyValRect');
+          const subtitle = [
+            f.gameName,
+            showLevel ? f.score.difficultyVal : null,
+            scoreSort === 'COMBO' ? `${f.score.maxCombo}x Combo` : null,
+            showAccuracy ? `${f.score.accuracy.toFixed(2)}%` : null,
+            showRank ? f.score.playRank : null,
+          ].filter(Boolean).join(' · ');
+          return { title: `${f.score.songTitle} [${f.score.difficultyName}]`, subtitle };
+        }),
+        topCharts: charts.slice(0, 4).map((c) => ({
+          label: c.label,
+          subtitle: `${c.plays} ${c.plays === 1 ? 'play' : 'plays'} · ${c.game}`,
+        })),
+        activityValues: period.values,
+        activityLabels: period.labels,
+      });
+      setSummaryPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return { url: URL.createObjectURL(blob), blob };
+      });
+      summaryDialogRef.current?.showModal();
+    } catch (e) {
+      logError('summary png', e);
+      setMsg(`Summary PNG failed: ${errorMessage(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function closeSummaryPreview() {
+    summaryDialogRef.current?.close();
+    setSummaryPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  }
+
+  function downloadSummaryPng() {
+    if (!summaryPreview) return;
+    const a = document.createElement('a');
+    a.href = summaryPreview.url;
+    a.download = `ritsu-summary-${Date.now()}.png`;
+    a.click();
+    setMsg('Summary PNG download started.');
+  }
+
+  async function shareSummaryPng() {
+    if (!summaryPreview) return;
+    const file = new File([summaryPreview.blob], `ritsu-summary-${Date.now()}.png`, { type: 'image/png' });
+    if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ title: `Ritsu Web — ${periodLabel}`, files: [file] });
+        setMsg('Summary PNG shared.');
+        return;
+      } catch (e) {
+        if (e instanceof Error && e.name === 'AbortError') return;
+      }
+    }
+    downloadSummaryPng();
   }
 
   function onImportFile(file: File) {
@@ -303,12 +396,22 @@ export default function DataPage() {
             <input className="input" style={{ maxWidth: 170 }} type="date" value={toStr} onChange={(e) => setToStr(e.target.value)} aria-label="To" />
           </>
         )}
+        <span style={{ flex: 1 }} />
+        <button className="btn primary" disabled={busy} onClick={() => void openSummaryPreview()}>
+          <MaterialIcon name="share" size={16} />
+          <span>Share summary PNG</span>
+        </button>
       </div>
 
       <div className="split split-even">
         <section>
           <TopGamesCard games={games} />
-          <TopScoresCard scores={topScores} configMap={configMap} />
+          <TopScoresCard
+            scores={topScores}
+            configMap={configMap}
+            sortMode={scoreSort}
+            onSortChange={setScoreSort}
+          />
           <TopChartsCard charts={charts} />
         </section>
         <div className="divider" />
@@ -367,6 +470,33 @@ export default function DataPage() {
           </div>
         </section>
       </div>
+
+      <dialog ref={summaryDialogRef} className="ritsu" aria-label="Data Summary PNG" onCancel={(e) => { e.preventDefault(); closeSummaryPreview(); }}>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>Share Data Summary</h2>
+          <button className="icon-btn" aria-label="Close" onClick={closeSummaryPreview}>
+            <MaterialIcon name="close" />
+          </button>
+        </div>
+        {summaryPreview && (
+          <img
+            src={summaryPreview.url}
+            alt={`Ritsu Web summary for ${periodLabel}`}
+            style={{ width: '100%', height: 'auto', borderRadius: 10, border: '1px solid var(--line)', display: 'block', marginBottom: 14 }}
+          />
+        )}
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn" onClick={closeSummaryPreview}>Close</button>
+          <button className="btn" onClick={downloadSummaryPng}>
+            <MaterialIcon name="download" size={16} />
+            <span>Download PNG</span>
+          </button>
+          <button className="btn primary" onClick={() => void shareSummaryPng()}>
+            <MaterialIcon name="share" size={16} />
+            <span>Share</span>
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 }

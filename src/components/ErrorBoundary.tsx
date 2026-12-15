@@ -1,7 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { errorMessage, logError } from '../lib/errors.ts';
-import { MaterialIcon } from './Icon.tsx';
 
 interface BoundaryProps {
   route: string;
@@ -43,16 +42,13 @@ class PageErrorBoundary extends Component<BoundaryProps, BoundaryState> {
         </p>
         <div className="row oopsie-actions">
           <button className="btn primary" onClick={() => this.setState({ error: null })}>
-            <MaterialIcon name="refresh" size={16} />
-            <span>Try again</span>
+            Try again
           </button>
           <Link className="btn" to="/" onClick={() => this.setState({ error: null })}>
-            <MaterialIcon name="arrow_back" size={16} />
-            <span>Back to scores</span>
+            Back to scores
           </Link>
           <button className="btn" onClick={() => window.location.reload()}>
-            <MaterialIcon name="refresh" size={16} />
-            <span>Reload app</span>
+            Reload app
           </button>
         </div>
       </div>

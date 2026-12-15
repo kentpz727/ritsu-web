@@ -14,12 +14,13 @@ export function TopBar() {
         </Link>
         <nav className="tools-nav" aria-label="Tools">
           <NavLink to="/configs">
-            <MaterialIcon name="games" />
-            <span>Game configs</span>
+            <MaterialIcon name="games" />Game configs
+          </NavLink>
+          <NavLink to="/options">
+            <MaterialIcon name="settings" />Options
           </NavLink>
           <NavLink to="/debug">
-            <MaterialIcon name="bug_report" />
-            <span>Debug</span>
+            <MaterialIcon name="bug_report" />Debug
           </NavLink>
         </nav>
       </div>

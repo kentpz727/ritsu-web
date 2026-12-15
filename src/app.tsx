@@ -15,6 +15,7 @@ const BoxEditorPage = lazy(() => import('./pages/BoxEditorPage.tsx'));
 const ImportPage = lazy(() => import('./pages/ImportPage.tsx'));
 const DebugPage = lazy(() => import('./pages/DebugPage.tsx'));
 const ManualEntryPage = lazy(() => import('./pages/ManualEntryPage.tsx'));
+const OptionsPage = lazy(() => import('./pages/OptionsPage.tsx'));
 
 export default function App() {
   return (
@@ -31,6 +32,7 @@ export default function App() {
             <Route path="editor/:configId?" element={<BoxEditorPage />} />
             <Route path="import" element={<ImportPage />} />
             <Route path="manual" element={<ManualEntryPage />} />
+            <Route path="options" element={<OptionsPage />} />
             <Route path="debug" element={<DebugPage />} />
             <Route path="*" element={<div className="card"><h1>Page not found</h1><Link to="/">Back to scores</Link></div>} />
           </Route>

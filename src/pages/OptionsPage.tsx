@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { FileButton } from '../components/FileButton.tsx';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { SummaryCard } from '../components/SummaryCards.tsx';
@@ -36,9 +35,8 @@ export default function OptionsPage() {
   }
 
   return (
-    <div className="split">
-      <section>
-        <h1 className="page-title">Options</h1>
+    <div style={{ maxWidth: 640 }}>
+      <h1 className="page-title">Options</h1>
 
         <SummaryCard title="Theme & Accent" icon="settings">
           <div style={{ marginBottom: 14 }}>
@@ -130,33 +128,6 @@ export default function OptionsPage() {
           </div>
           {msg && <p className="muted" role="status" style={{ marginBottom: 0 }}>{msg}</p>}
         </SummaryCard>
-      </section>
-
-      <div className="divider" />
-
-      <section>
-        <SummaryCard title="Help & Guide" icon="auto_graph">
-          <h3 style={{ marginTop: 0 }}>Importing Scores</h3>
-          <p className="muted">
-            Open <Link to="/import">Import</Link> to scan result screenshots with on-device OCR, or press <kbd>Ctrl</kbd>+<kbd>V</kbd> anywhere outside a text input to paste a screenshot straight into Import.
-          </p>
-
-          <h3>Game Configs & Box Editor</h3>
-          <p className="muted">
-            Manage game templates under <Link to="/configs">Game configs</Link>. Use the Box Editor to draw OCR regions for song title, difficulty, score, accuracy, combo, and judgments.
-          </p>
-
-          <h3>Data, Backups & Sharing</h3>
-          <p className="muted">
-            All scores and configs stay locally in your browser’s IndexedDB. Visit <Link to="/data">Data</Link> to view activity, sort top scores by Accuracy or Combo, export JSON/CSV backups, or share a 1080×1080 summary PNG.
-          </p>
-
-          <h3>Desktop Layout</h3>
-          <p className="muted" style={{ marginBottom: 0 }}>
-            On desktop, the left pane mirrors the compact mobile view while the right pane shows extended details and graphs inline without popups.
-          </p>
-        </SummaryCard>
-      </section>
     </div>
   );
 }

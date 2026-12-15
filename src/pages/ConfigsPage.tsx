@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { listConfigs, listDeletedConfigs, setGameIcon, softDeleteConfig, restoreConfig, countScoresForConfig, upsertConfig, downloadFile, type GameConfigRow } from '../lib/db/dexie.ts';
-import { formatConfigIssues, validateGameConfigJson, validateGameConfigObject } from '../lib/config/types.ts';
+import { listConfigs, listDeletedConfigs, setGameIcon, softDeleteConfig, restoreConfig, countScoresForConfig, upsertConfig, updateConfigDetails, downloadFile, type GameConfigRow } from '../lib/db/dexie.ts';
+import { formatConfigIssues, parseGameConfig, validateGameConfigJson, validateGameConfigObject } from '../lib/config/types.ts';
 import { canConfirmDelete, configDeleteImpact } from '../lib/config/deleteImpact.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import { GameIcon, fileToIconBlob } from '../components/gameIcon.tsx';
@@ -18,7 +18,17 @@ export default function ConfigsPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [newName, setNewName] = useState('');
   const [newVersion, setNewVersion] = useState('1');
+  const [newUseRankOcr, setNewUseRankOcr] = useState(true);
+  const [newUseAccuracyOcr, setNewUseAccuracyOcr] = useState(false);
   const [addErr, setAddErr] = useState('');
+
+  const [editTarget, setEditTarget] = useState<GameConfigRow | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editVersion, setEditVersion] = useState('1');
+  const [editUseRankOcr, setEditUseRankOcr] = useState(true);
+  const [editUseAccuracyOcr, setEditUseAccuracyOcr] = useState(false);
+  const [editIcon, setEditIcon] = useState<Blob | null>(null);
+  const [editErr, setEditErr] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<GameConfigRow | null>(null);
   const [deleteInput, setDeleteInput] = useState('');
   const [deleteCount, setDeleteCount] = useState<number | null>(null);
@@ -68,8 +78,8 @@ export default function ConfigsPage() {
       judgments: [],
       metrics: [],
       misc: [],
-      useRankOcr: true,
-      useAccuracyOcr: false,
+      useRankOcr: newUseRankOcr,
+      useAccuracyOcr: newUseAccuracyOcr,
     };
     const validated = validateGameConfigObject(blank);
     if (!validated.config) {
@@ -79,9 +89,68 @@ export default function ConfigsPage() {
     await upsertConfig(clean, JSON.stringify(validated.config), ver);
     setNewName('');
     setNewVersion('1');
+    setNewUseRankOcr(true);
+    setNewUseAccuracyOcr(false);
     setAddErr('');
     setShowAdd(false);
     setMsg(`Created blank config for ${clean} — open BoxEditor to add its metrics.`);
+  }
+
+  function openEdit(c: GameConfigRow) {
+    setEditTarget(c);
+    setEditName(c.gameName);
+    setEditVersion(String(c.configVersion));
+    setEditIcon(c.displayIcon ?? null);
+    setEditErr('');
+    try {
+      const parsed = parseGameConfig(c.configData);
+      setEditUseRankOcr(parsed.useRankOcr ?? true);
+      setEditUseAccuracyOcr(parsed.useAccuracyOcr ?? false);
+    } catch {
+      setEditUseRankOcr(true);
+      setEditUseAccuracyOcr(false);
+    }
+  }
+
+  async function submitEdit() {
+    if (!editTarget || editTarget.id == null) return;
+    const clean = editName.trim();
+    if (!clean) {
+      setEditErr('Give the game a name.');
+      return;
+    }
+    if ((configs ?? []).some((c) => c.id !== editTarget.id && c.gameName.toLowerCase() === clean.toLowerCase())) {
+      setEditErr(`A config for "${clean}" already exists.`);
+      return;
+    }
+    const ver = Number.parseInt(editVersion, 10);
+    if (!Number.isFinite(ver) || ver < 1) {
+      setEditErr('Version must be a positive whole number.');
+      return;
+    }
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(editTarget.configData) as Record<string, unknown>;
+    } catch {
+      setEditErr('Existing config JSON could not be parsed.');
+      return;
+    }
+    const updated = {
+      ...parsed,
+      gameName: clean,
+      configVersion: ver,
+      useRankOcr: editUseRankOcr,
+      useAccuracyOcr: editUseAccuracyOcr,
+    };
+    const validated = validateGameConfigObject(updated);
+    if (!validated.config) {
+      setEditErr(`Config rejected: ${formatConfigIssues(validated.errors)}`);
+      return;
+    }
+    await updateConfigDetails(editTarget.id, clean, JSON.stringify(validated.config), ver);
+    setEditTarget(null);
+    setEditErr('');
+    setMsg(`Updated ${clean} (v${ver}).`);
   }
 
   async function importJson(text: string) {
@@ -126,31 +195,20 @@ export default function ConfigsPage() {
               <MaterialIcon name="edit" size={16} />
               <span>Edit boxes</span>
             </Link>
-            <FileButton
-              accept="image/*"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (!f || c.id == null) return;
-                try {
-                  await setGameIcon(c.id, await fileToIconBlob(f));
-                  setMsg(`Logo set for ${c.gameName}.`);
-                } catch (err) {
-                  logError('config logo', err, { configId: c.id });
-                  setMsg(`Logo failed: ${errorMessage(err)}`);
-                }
-              }}
-            >
-              Logo
-            </FileButton>
-            {c.displayIcon && (
-              <button className="btn" onClick={async () => { if (c.id != null) { await setGameIcon(c.id, null); setMsg(`Logo removed for ${c.gameName}.`); } }}>
-                Remove logo
-              </button>
-            )}
+            <button className="btn" onClick={() => openEdit(c)}>
+              <MaterialIcon name="settings" size={16} />
+              <span>Edit</span>
+            </button>
             <button className="btn" onClick={() => {
               downloadFile(`${c.gameName}.json`, c.configData);
-            }}>Export</button>
-            <button className="btn" onClick={() => askDelete(c)}>Delete</button>
+            }}>
+              <MaterialIcon name="download" size={16} />
+              <span>Export</span>
+            </button>
+            <button className="btn danger" onClick={() => askDelete(c)}>
+              <MaterialIcon name="delete" size={16} />
+              <span>Delete</span>
+            </button>
           </div>
         </div>
       ))}
@@ -261,10 +319,115 @@ export default function ConfigsPage() {
                 onKeyDown={(e) => { if (e.key === 'Enter') submitAdd(); }}
               />
             </label>
+            <label className="row" style={{ fontSize: 13, marginBottom: 8, gap: 8 }}>
+              <input type="checkbox" checked={newUseRankOcr} onChange={(e) => setNewUseRankOcr(e.target.checked)} />
+              <span>Use Rank OCR</span>
+            </label>
+            <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
+              Some games use stylized rank icons that standard OCR cannot read easily.
+            </p>
+            <label className="row" style={{ fontSize: 13, marginBottom: 12, gap: 8 }}>
+              <input type="checkbox" checked={newUseAccuracyOcr} onChange={(e) => setNewUseAccuracyOcr(e.target.checked)} />
+              <span>Use Accuracy OCR</span>
+            </label>
             {addErr && <p style={{ color: '#ff9d9d', fontSize: 12 }}>{addErr}</p>}
             <div className="row" style={{ marginTop: 12 }}>
               <button className="btn primary" onClick={submitAdd}>Create</button>
               <button className="btn" onClick={() => setShowAdd(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {editTarget && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.52)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => setEditTarget(null)}
+        >
+          <div
+            className="card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit game config"
+            style={{ maxWidth: 460, width: '100%', background: 'var(--bg)', marginBottom: 0 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2>Edit {editTarget.gameName}</h2>
+            <div className="row" style={{ marginBottom: 14 }}>
+              {editTarget.id != null && (
+                <GameIcon configId={editTarget.id} label={editName || editTarget.gameName} size={56} icon={editIcon} />
+              )}
+              <FileButton
+                accept="image/*"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f || editTarget.id == null) return;
+                  try {
+                    const blob = await fileToIconBlob(f);
+                    await setGameIcon(editTarget.id, blob);
+                    setEditIcon(blob);
+                    setMsg(`Logo set for ${editName || editTarget.gameName}.`);
+                  } catch (err) {
+                    logError('config logo', err, { configId: editTarget.id });
+                    setEditErr(`Logo failed: ${errorMessage(err)}`);
+                  }
+                }}
+              >
+                <MaterialIcon name="upload" size={16} />
+                <span>Choose logo</span>
+              </FileButton>
+              {editIcon && (
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    if (editTarget.id == null) return;
+                    await setGameIcon(editTarget.id, null);
+                    setEditIcon(null);
+                    setMsg(`Logo removed for ${editName || editTarget.gameName}.`);
+                  }}
+                >
+                  <MaterialIcon name="delete" size={16} />
+                  <span>Remove logo</span>
+                </button>
+              )}
+            </div>
+            <label style={{ fontSize: 12, display: 'block', marginBottom: 12 }}>Game name
+              <input
+                className="input"
+                value={editName}
+                autoFocus
+                onChange={(e) => setEditName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void submitEdit(); }}
+              />
+            </label>
+            <label style={{ fontSize: 12, display: 'block', marginBottom: 12 }}>Version
+              <input
+                className="input"
+                type="number"
+                min={1}
+                step={1}
+                value={editVersion}
+                onChange={(e) => setEditVersion(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void submitEdit(); }}
+              />
+            </label>
+            <label className="row" style={{ fontSize: 13, marginBottom: 8, gap: 8 }}>
+              <input type="checkbox" checked={editUseRankOcr} onChange={(e) => setEditUseRankOcr(e.target.checked)} />
+              <span>Use Rank OCR</span>
+            </label>
+            <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
+              Some games use stylized rank icons that standard OCR cannot read easily.
+            </p>
+            <label className="row" style={{ fontSize: 13, marginBottom: 12, gap: 8 }}>
+              <input type="checkbox" checked={editUseAccuracyOcr} onChange={(e) => setEditUseAccuracyOcr(e.target.checked)} />
+              <span>Use Accuracy OCR</span>
+            </label>
+            {editErr && <p style={{ color: '#ff9d9d', fontSize: 12 }}>{editErr}</p>}
+            <div className="row">
+              <button className="btn primary" onClick={() => void submitEdit()}>
+                <MaterialIcon name="save" size={16} />
+                <span>Save</span>
+              </button>
+              <button className="btn" onClick={() => setEditTarget(null)}>Cancel</button>
             </div>
           </div>
         </div>

@@ -137,6 +137,16 @@ export async function upsertConfig(gameName: string, configData: string, version
   });
 }
 
+/** Update an existing config's name, version, and JSON payload in place. */
+export async function updateConfigDetails(
+  id: number,
+  gameName: string,
+  configData: string,
+  configVersion: number,
+): Promise<void> {
+  await db.game_configs.update(id, { gameName, configData, configVersion });
+}
+
 /** Result of a score save. Duplicate saves are skipped and return the existing row id. */
 export interface SaveScoreResult {
   id: number;

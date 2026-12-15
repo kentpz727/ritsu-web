@@ -10,6 +10,8 @@ import { rankingValue } from '../lib/calc/scoring.ts';
 import { clearAllData, downloadFile, exportToCsv, exportToJson, importFromJson } from '../lib/db/dexie.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
+import { MaterialIcon } from '../components/Icon.tsx';
+import { OopsieState } from '../components/OopsieState.tsx';
 
 type PeriodMode = 'day' | 'week' | 'month' | 'year' | 'range';
 const EMPTY_SCORES: FullScore[] = [];
@@ -303,7 +305,7 @@ export default function DataPage() {
               <span><div className="mini">{i + 1}. {g}</div><div className="mini-sub">{info.plays} plays</div></span>
             </div>
           ))}
-          {games.length === 0 && <p className="muted">No plays in this period.</p>}
+          {games.length === 0 && <OopsieState compact message="No plays in this period." />}
           {topScores.length > 0 && <h2 style={{ marginTop: 24 }}>Top scores <span className="muted">by accuracy</span></h2>}
           {topScores.map((f) => {
             const cfg = configMap?.get(f.score.configId);
@@ -352,12 +354,21 @@ export default function DataPage() {
               <button className="btn" disabled={busy} onClick={() => runDataAction('JSON export', async () => {
                 downloadFile(`ritsu-${Date.now()}.json`, await exportToJson());
                 return 'JSON download started.';
-              })}>Export JSON</button>
+              })}>
+                <MaterialIcon name="download" size={16} />
+                <span>Export JSON</span>
+              </button>
               <button className="btn" disabled={busy} onClick={() => runDataAction('CSV export', async () => {
                 downloadFile(`ritsu-${Date.now()}.csv`, await exportToCsv(), 'text/csv');
                 return 'CSV download started.';
-              })}>Export CSV</button>
-              <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>Import JSON</FileButton>
+              })}>
+                <MaterialIcon name="download" size={16} />
+                <span>Export CSV</span>
+              </button>
+              <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>
+                <MaterialIcon name="upload" size={16} />
+                <span>Import JSON</span>
+              </FileButton>
               <button className="btn danger" disabled={busy} onClick={() => {
                 if (confirm('Delete all scores? Export a JSON backup first if you want to keep them.')) {
                   void runDataAction('Delete', async () => {
@@ -365,8 +376,14 @@ export default function DataPage() {
                     return 'All scores deleted.';
                   });
                 }
-              }}>Delete all scores</button>
-              <Link className="btn" to="/configs">Manage configs</Link>
+              }}>
+                <MaterialIcon name="delete" size={16} />
+                <span>Delete all scores</span>
+              </button>
+              <Link className="btn" to="/configs">
+                <MaterialIcon name="games" size={16} />
+                <span>Manage configs</span>
+              </Link>
             </div>
             {msg && <p className="muted" role="status">{msg}</p>}
           </div>

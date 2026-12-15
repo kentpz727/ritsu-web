@@ -5,6 +5,8 @@ import { ScoreDetail } from '../components/detail.tsx';
 import type { ScoreSort } from '../lib/calc/dates.ts';
 import { SCORE_PAGE_SIZE, clampPage, pageCount, pageRange, pageSlice } from '../lib/pagination.ts';
 import { chartPath } from '../lib/chartRoute.ts';
+import { MaterialIcon } from '../components/Icon.tsx';
+import { OopsieState } from '../components/OopsieState.tsx';
 
 // Keep this in step with the stacked layout breakpoint in index.css.
 const compactQuery = '(max-width: 1000px)';
@@ -112,7 +114,10 @@ export default function ScoresPage() {
       <section className="score-pane" hidden={openId !== null}>
         <div className="row score-heading">
           <h1 className="page-title">Scores</h1>
-          <Link className="btn primary" to="/manual">Add score</Link>
+          <Link className="btn primary" to="/manual">
+            <MaterialIcon name="add" size={16} />
+            <span>Add score</span>
+          </Link>
         </div>
         <div className="search-row">
           <input className="search" type="search" aria-label="Search scores" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -138,9 +143,18 @@ export default function ScoresPage() {
             <ScoreListItem key={f.score.id} item={f} selected={compact ? undefined : selected?.score.id === f.score.id} onSelect={(e) => selectScore(f.score.id, e.currentTarget)} config={configMap?.get(f.score.configId)} />
           ))}
           {all && filtered.length === 0 && (
-            <p className="muted">
-              {all.length > 0 ? 'No matching scores.' : <>No scores yet. <Link to="/import">Import screenshots</Link>.</>}
-            </p>
+            <OopsieState
+              compact
+              message={all.length > 0 ? 'No matching scores.' : 'No scores yet.'}
+              actions={
+                all.length === 0 ? (
+                  <Link className="btn primary" to="/import">
+                    <MaterialIcon name="photo_library" size={16} />
+                    <span>Import screenshots</span>
+                  </Link>
+                ) : undefined
+              }
+            />
           )}
         </div>
         {filtered.length > SCORE_PAGE_SIZE && (
@@ -166,18 +180,27 @@ export default function ScoresPage() {
           <div className="divider" />
           <section>
             {openId !== null && (
-              <button className="btn" ref={backRef} onClick={() => nav(-1)}>Back to scores</button>
+              <button className="btn" ref={backRef} onClick={() => nav(-1)}>
+                <MaterialIcon name="arrow_back" size={16} />
+                <span>Back to scores</span>
+              </button>
             )}
             {selected ? (
               <>
                 <ScoreDetail key={selected.score.id} item={selected} config={configMap?.get(selected.score.configId)} trackCounts={trackCounts} />
                 <div className="row" style={{ marginTop: 16 }}>
-                  <Link className="btn" to={chartPath(selected.score)}>Chart details</Link>
-                  <Link className="btn" to={`/game/${selected.score.configId}`}>Game details</Link>
+                  <Link className="btn" to={chartPath(selected.score)}>
+                    <MaterialIcon name="auto_graph" size={16} />
+                    <span>Chart details</span>
+                  </Link>
+                  <Link className="btn" to={`/game/${selected.score.configId}`}>
+                    <MaterialIcon name="games" size={16} />
+                    <span>Game details</span>
+                  </Link>
                 </div>
               </>
             ) : (
-              <p className="muted" role="status">{all ? 'Score not found.' : 'Loading score…'}</p>
+              all ? <OopsieState compact message="Score not found." /> : <p className="muted" role="status">Loading score…</p>
             )}
           </section>
         </>

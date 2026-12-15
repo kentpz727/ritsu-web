@@ -32,7 +32,7 @@ describe('P-15 truthful local-only labels', () => {
     const layout = read('components/Layout.tsx');
     expect(layout).not.toMatch(/aria-label="Account/);
     expect(layout).not.toMatch(/title="Account"/);
-    expect(layout).toMatch(/to="\/data"[^>]*>Data<\/NavLink>/);
+    expect(layout).toMatch(/to="\/data"[\s\S]*?>[\s\S]*?Data[\s\S]*?<\/NavLink>/);
     expect(read('pages/DataPage.tsx')).toContain('<h2>Backups</h2>');
   });
 

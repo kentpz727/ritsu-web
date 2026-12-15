@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { errorMessage, logError } from '../lib/errors.ts';
+import { MaterialIcon } from './Icon.tsx';
 
 interface BoundaryProps {
   route: string;
@@ -34,20 +35,24 @@ class PageErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="card" role="alert">
-        <h1 className="page-title">Couldn’t load this page</h1>
-        <p className="muted">
+      <div className="card oopsie-state" role="alert">
+        <img className="oopsie-img" src="/oopsie.png" alt="" width={124} height={124} />
+        <h1 className="oopsie-title">Couldn’t load this page</h1>
+        <p className="oopsie-msg muted">
           Route {this.props.route}: {this.state.error.message}
         </p>
-        <div className="row">
+        <div className="row oopsie-actions">
           <button className="btn primary" onClick={() => this.setState({ error: null })}>
-            Try again
+            <MaterialIcon name="refresh" size={16} />
+            <span>Try again</span>
           </button>
           <Link className="btn" to="/" onClick={() => this.setState({ error: null })}>
-            Back to scores
+            <MaterialIcon name="arrow_back" size={16} />
+            <span>Back to scores</span>
           </Link>
           <button className="btn" onClick={() => window.location.reload()}>
-            Reload app
+            <MaterialIcon name="refresh" size={16} />
+            <span>Reload app</span>
           </button>
         </div>
       </div>

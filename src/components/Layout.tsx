@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { filesFromClipboard, publishPastedFiles } from '../lib/pasteBus.ts';
 import { RouteErrorBoundary } from './ErrorBoundary.tsx';
+import { MaterialIcon } from './Icon.tsx';
 
 export function TopBar() {
   return (
@@ -12,8 +13,14 @@ export function TopBar() {
           Ritsu Web
         </Link>
         <nav className="tools-nav" aria-label="Tools">
-          <NavLink to="/configs">Game configs</NavLink>
-          <NavLink to="/debug">Debug</NavLink>
+          <NavLink to="/configs">
+            <MaterialIcon name="games" />
+            <span>Game configs</span>
+          </NavLink>
+          <NavLink to="/debug">
+            <MaterialIcon name="bug_report" />
+            <span>Debug</span>
+          </NavLink>
         </nav>
       </div>
     </header>
@@ -23,9 +30,18 @@ export function TopBar() {
 export function BottomNav({ fieldFocused }: { fieldFocused: boolean }) {
   return (
     <nav className={fieldFocused ? 'bottomnav field-focused' : 'bottomnav'} aria-label="Primary">
-      <NavLink to="/" end>Scores</NavLink>
-      <NavLink to="/import" className="import-nav">Import</NavLink>
-      <NavLink to="/data">Data</NavLink>
+      <NavLink to="/" end>
+        <MaterialIcon name="music_note" />
+        <span>Scores</span>
+      </NavLink>
+      <NavLink to="/import" className="import-nav">
+        <MaterialIcon name="photo_library" />
+        <span>Import</span>
+      </NavLink>
+      <NavLink to="/data">
+        <MaterialIcon name="assessment" />
+        <span>Data</span>
+      </NavLink>
     </nav>
   );
 }

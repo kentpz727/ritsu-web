@@ -7,6 +7,8 @@ import { canConfirmDelete, configDeleteImpact } from '../lib/config/deleteImpact
 import { errorMessage, logError } from '../lib/errors.ts';
 import { GameIcon, fileToIconBlob } from '../components/gameIcon.tsx';
 import { FileButton } from '../components/FileButton.tsx';
+import { MaterialIcon } from '../components/Icon.tsx';
+import { OopsieState } from '../components/OopsieState.tsx';
 
 export default function ConfigsPage() {
   const configs = useLiveQuery(() => listConfigs(), []);
@@ -108,6 +110,11 @@ export default function ConfigsPage() {
           <button className="btn" onClick={() => undoDelete(lastDeleted.id, lastDeleted.name)}>Undo</button>
         </p>
       )}
+      {(configs ?? []).length === 0 && (
+        <div className="card">
+          <OopsieState compact message="No game configs yet. Add or import one below." />
+        </div>
+      )}
       {(configs ?? []).map((c) => (
         <div className="card" key={c.id}>
           <div className="row">
@@ -115,7 +122,10 @@ export default function ConfigsPage() {
             <strong>{c.gameName}</strong>
             <span className="muted">v{c.configVersion}</span>
             <span style={{ flex: 1 }} />
-            <Link className="btn" to={`/editor/${c.id}`}>Edit boxes</Link>
+            <Link className="btn" to={`/editor/${c.id}`}>
+              <MaterialIcon name="edit" size={16} />
+              <span>Edit boxes</span>
+            </Link>
             <FileButton
               accept="image/*"
               onChange={async (e) => {
@@ -163,9 +173,18 @@ export default function ConfigsPage() {
       <div className="card">
         <h2>Add a game</h2>
         <div className="row">
-          <button className="btn primary" onClick={() => { setAddErr(''); setShowAdd(true); }}>Add config</button>
-          <FileButton accept=".json" onChange={(e) => e.target.files?.[0]?.text().then(importJson)}>Import JSON</FileButton>
-          <button className="btn" onClick={() => importJson(draft)}>Save draft</button>
+          <button className="btn primary" onClick={() => { setAddErr(''); setShowAdd(true); }}>
+            <MaterialIcon name="add" size={16} />
+            <span>Add config</span>
+          </button>
+          <FileButton accept=".json" onChange={(e) => e.target.files?.[0]?.text().then(importJson)}>
+            <MaterialIcon name="upload" size={16} />
+            <span>Import JSON</span>
+          </FileButton>
+          <button className="btn" onClick={() => importJson(draft)}>
+            <MaterialIcon name="save" size={16} />
+            <span>Save draft</span>
+          </button>
         </div>
         <textarea className="input" rows={8} value={draft} onChange={(e) => setDraft(e.target.value)} style={{ marginTop: 12, fontFamily: 'monospace' }} aria-label="Config JSON" />
         {msg && <p className="muted" style={{ whiteSpace: 'pre-line' }}>{msg}</p>}

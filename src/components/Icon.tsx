@@ -21,7 +21,8 @@ export type MaterialIconName =
   | 'search'
   | 'settings'
   | 'share'
-  | 'upload';
+  | 'upload'
+  | 'videogame_asset';
 
 interface MaterialIconProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'children'> {
   name: MaterialIconName;

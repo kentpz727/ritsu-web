@@ -85,7 +85,7 @@ export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limi
     >
       {shown.map((g, i) => (
         <Link className="board-row board-row-link" key={g.name} to={`/game/${g.configId}`}>
-          <GameIcon configId={g.configId} label={g.name} size={52} fallback={i + 1} />
+          <GameIcon configId={g.configId} label={g.name} size={52} />
           <span>
             <div className="mini">{i + 1}. {g.name}</div>
             <div className="mini-sub">{g.plays} {g.plays === 1 ? 'play' : 'plays'}</div>

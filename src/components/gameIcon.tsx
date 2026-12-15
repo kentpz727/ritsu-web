@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useScoreSnapshot } from '../lib/db/scoreCache.ts';
-import { initials } from '../lib/format.ts';
+import { MaterialIcon } from './Icon.tsx';
 
 /** Object URL for a blob, revoked when it changes or unmounts. */
 function useBlobUrl(icon: Blob | null): string | null {
@@ -42,7 +42,7 @@ function IconView({
   }
   return (
     <span className="thumb" aria-hidden style={size !== 73 ? { width: size, height: size } : undefined}>
-      {fallback ?? initials(label)}
+      {fallback ?? <MaterialIcon name="videogame_asset" size={Math.round(size * 0.52)} />}
     </span>
   );
 }

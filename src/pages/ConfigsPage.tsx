@@ -326,10 +326,13 @@ export default function ConfigsPage() {
             <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
               Some games use stylized rank icons that standard OCR cannot read easily.
             </p>
-            <label className="row" style={{ fontSize: 13, marginBottom: 12, gap: 8 }}>
+            <label className="row" style={{ fontSize: 13, marginBottom: 8, gap: 8 }}>
               <input type="checkbox" checked={newUseAccuracyOcr} onChange={(e) => setNewUseAccuracyOcr(e.target.checked)} />
               <span>Use Accuracy OCR</span>
             </label>
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: 12 }}>
+              Disable this if the game doesn’t show accuracy percentage. Ritsu will calculate it from judge counts instead.
+            </p>
             {addErr && <p style={{ color: '#ff9d9d', fontSize: 12 }}>{addErr}</p>}
             <div className="row" style={{ marginTop: 12 }}>
               <button className="btn primary" onClick={submitAdd}>Create</button>
@@ -417,10 +420,13 @@ export default function ConfigsPage() {
             <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
               Some games use stylized rank icons that standard OCR cannot read easily.
             </p>
-            <label className="row" style={{ fontSize: 13, marginBottom: 12, gap: 8 }}>
+            <label className="row" style={{ fontSize: 13, marginBottom: 8, gap: 8 }}>
               <input type="checkbox" checked={editUseAccuracyOcr} onChange={(e) => setEditUseAccuracyOcr(e.target.checked)} />
               <span>Use Accuracy OCR</span>
             </label>
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: 12 }}>
+              Disable this if the game doesn’t show accuracy percentage. Ritsu will calculate it from judge counts instead.
+            </p>
             {editErr && <p style={{ color: '#ff9d9d', fontSize: 12 }}>{editErr}</p>}
             <div className="row">
               <button className="btn primary" onClick={() => void submitEdit()}>

@@ -1,17 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFullScores, useConfigMap } from '../components/scores.tsx';
-import { GameIcon } from '../components/gameIcon.tsx';
 import { FileButton } from '../components/FileButton.tsx';
-import { BarChart, MetricGraph } from '../components/detail.tsx';
+import { MetricGraph } from '../components/detail.tsx';
 import { monthKey, monthLabel } from '../lib/calc/dates.ts';
-import { hasSlot, isAccuracyEnabled, isRankEnabled } from '../lib/config/types.ts';
 import { rankingValue } from '../lib/calc/scoring.ts';
+import { chartPath } from '../lib/chartRoute.ts';
 import { clearAllData, downloadFile, exportToCsv, exportToJson, importFromJson } from '../lib/db/dexie.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
 import { MaterialIcon } from '../components/Icon.tsx';
-import { OopsieState } from '../components/OopsieState.tsx';
+import { ActivityCard, SummaryCard, TopChartsCard, TopGamesCard, TopScoresCard } from '../components/SummaryCards.tsx';
 
 type PeriodMode = 'day' | 'week' | 'month' | 'year' | 'range';
 const EMPTY_SCORES: FullScore[] = [];
@@ -193,18 +192,28 @@ export default function DataPage() {
       e.plays++;
       m.set(f.gameName, e);
     }
-    return [...m.entries()].sort((a, b) => b[1].plays - a[1].plays);
+    return [...m.entries()]
+      .sort((a, b) => b[1].plays - a[1].plays)
+      .map(([name, info]) => ({ name, configId: info.configId, plays: info.plays }));
   }, [period]);
 
   const charts = useMemo(() => {
-    const m = new Map<string, { plays: number; game: string; label: string }>();
+    const m = new Map<string, { plays: number; game: string; label: string; to: string }>();
     for (const f of period.list) {
       const k = JSON.stringify([f.score.configId, f.score.songTitle, f.score.difficultyName, f.score.difficultyVal]);
-      const e = m.get(k) ?? { plays: 0, game: f.gameName, label: `${f.score.songTitle} [${f.score.difficultyName} ${f.score.difficultyVal}]` };
+      const e = m.get(k) ?? {
+        plays: 0,
+        game: f.gameName,
+        label: `${f.score.songTitle} [${f.score.difficultyName} ${f.score.difficultyVal}]`,
+        to: chartPath(f.score),
+      };
       e.plays++;
       m.set(k, e);
     }
-    return [...m.entries()].sort((a, b) => b[1].plays - a[1].plays).slice(0, 8);
+    return [...m.entries()]
+      .sort((a, b) => b[1].plays - a[1].plays)
+      .slice(0, 20)
+      .map(([key, v]) => ({ key, ...v }));
   }, [period]);
 
   // Android DataScreen parity (default Accuracy mode): rank value weights the
@@ -219,7 +228,7 @@ export default function DataPage() {
       }
       return { f, v: rankingValue(counts, cfg, f.score, 'ACCURACY') };
     });
-    return scored.sort((a, b) => b.v - a.v).slice(0, 5).map((s) => s.f);
+    return scored.sort((a, b) => b.v - a.v).slice(0, 20).map((s) => s.f);
   }, [period, configMap]);
 
   // Same split-series treatment as game details: one connected line per game.
@@ -298,54 +307,23 @@ export default function DataPage() {
 
       <div className="split split-even">
         <section>
-          <h2>Top games</h2>
-          {games.map(([g, info], i) => (
-            <div className="board-row" key={g}>
-              <GameIcon configId={info.configId} label={g} size={60} fallback={i + 1} />
-              <span><div className="mini">{i + 1}. {g}</div><div className="mini-sub">{info.plays} plays</div></span>
-            </div>
-          ))}
-          {games.length === 0 && <OopsieState compact message="No plays in this period." />}
-          {topScores.length > 0 && <h2 style={{ marginTop: 24 }}>Top scores <span className="muted">by accuracy</span></h2>}
-          {topScores.map((f) => {
-            const cfg = configMap?.get(f.score.configId);
-            const showRank = isRankEnabled(cfg);
-            const showAccuracy = isAccuracyEnabled(cfg);
-            const showLevel = hasSlot(cfg, 'difficultyValRect');
-            const sub = [
-              showLevel ? f.score.difficultyVal : null,
-              showAccuracy ? `${f.score.accuracy.toFixed(2)}% Accuracy` : null,
-              showRank ? `${f.score.playRank} Rank` : null,
-            ].filter(Boolean).join(', ');
-            return (
-              <div className="board-row" key={f.score.id}>
-                <span className="thumb">{(f.score.songTitle[0] ?? '?').toUpperCase()}</span>
-                <span>
-                  <div className="mini">{f.score.songTitle} [{f.score.difficultyName}]</div>
-                  <div className="mini-sub">{f.gameName}</div>
-                  {sub && <div className="mini-sub">{sub}</div>}
-                </span>
-              </div>
-            );
-          })}
-          {charts.length > 0 && <h2 style={{ marginTop: 24 }}>Top charts</h2>}
-          {charts.map(([k, v]) => (
-            <div className="board-row" key={k}>
-              <span><div className="mini">{v.label}</div><div className="mini-sub">{v.plays} plays · {v.game}</div></span>
-            </div>
-          ))}
+          <TopGamesCard games={games} />
+          <TopScoresCard scores={topScores} configMap={configMap} />
+          <TopChartsCard charts={charts} />
         </section>
         <div className="divider" />
         <section>
-          <h2>Activity</h2>
-          <BarChart values={period.values} labels={period.labels} caption={period.caption} />
-          {period.list.length > 0 && <p className="muted">{period.list.length} {period.list.length === 1 ? 'play' : 'plays'}</p>}
-          {period.clamped && <p className="muted">Showing the first 370 days.</p>}
+          <ActivityCard
+            values={period.values}
+            labels={period.labels}
+            caption={period.caption}
+            playCount={period.list.length}
+            clamped={period.clamped}
+          />
           {gameSeries.length > 0 && (
-            <>
-              <h2 style={{ marginTop: 24 }}>Local performance</h2>
+            <SummaryCard title="Local performance" icon="auto_graph">
               <MetricGraph series={gameSeries} label="Performance over time" />
-            </>
+            </SummaryCard>
           )}
           <div className="card">
             <h2>Backups</h2>

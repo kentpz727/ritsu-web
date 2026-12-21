@@ -7,18 +7,39 @@
 // downloads PP-OCRv5 models, then they cache in the browser.
 import type { OcrKind } from './client.ts';
 import { cleanupNumeric, longestLine } from './image.ts';
+import { onPageHide } from './lifecycle.ts';
 
 interface PaddleEngine {
   predict: (input: unknown) => Promise<
     Array<{ items?: Array<{ text?: unknown; score?: unknown }> }>
   >;
+  dispose?: () => Promise<void> | void;
 }
 
 const engines = new Map<string, Promise<PaddleEngine>>();
+let unloadHook: (() => void) | null = null;
+
+function ensureUnloadHook(): void {
+  if (unloadHook || typeof window === 'undefined') return;
+  unloadHook = onPageHide(window, () => {
+    void terminatePaddle();
+  });
+}
+
+export async function terminatePaddle(): Promise<void> {
+  const entries = [...engines.values()];
+  engines.clear();
+  await Promise.all(
+    entries.map((p) =>
+      p.then((e) => e.dispose?.()).catch(() => {}),
+    ),
+  );
+}
 
 async function getEngine(lang: string): Promise<PaddleEngine> {
   const cached = engines.get(lang);
   if (cached) return cached;
+  ensureUnloadHook();
   const task = (async () => {
     const { PaddleOCR } = await import('@paddleocr/paddleocr-js');
     const engine = (await PaddleOCR.create({
@@ -49,7 +70,14 @@ export async function ocrPaddleCanvas(
 ): Promise<PaddleReading> {
   const { lang = 'ch', kind = 'number' } = opts;
   const engine = await getEngine(lang);
-  const out = await engine.predict(canvas);
+  let out;
+  try {
+    out = await engine.predict(canvas);
+  } catch (e) {
+    engines.delete(lang);
+    void Promise.resolve(engine.dispose?.()).catch(() => {});
+    throw e;
+  }
   const result = Array.isArray(out) ? out[0] : out;
   const items = result?.items ?? [];
   const texts = items.map((i) => String(i.text ?? '').trim()).filter(Boolean);

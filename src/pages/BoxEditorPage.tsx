@@ -3,7 +3,7 @@ import { BoxCanvas } from '../components/BoxCanvas.tsx';
 import { FieldPanel } from '../components/FieldPanel.tsx';
 import { FileButton } from '../components/FileButton.tsx';
 import { useBoxEditor } from '../components/useBoxEditor.ts';
-import { FIELD_KEYS } from '../lib/config/boxGeometry.ts';
+import { FIELD_KEYS, MIN_SIZE, clamp01 } from '../lib/config/boxGeometry.ts';
 import { fieldEntries } from '../lib/config/types.ts';
 
 // Web port of BoxEditorScreen + EditorViewModel: normalized rect math + live canvas overlay.
@@ -73,7 +73,21 @@ export default function BoxEditorPage() {
               min={0}
               max={1}
               value={Number(rect[k].toFixed(4))}
-              onChange={(e) => ed.setRect({ ...rect, [k]: Number(e.target.value) })}
+              onChange={(e) => {
+                const raw = Number(e.target.value);
+                if (!Number.isFinite(raw)) return;
+                const next = { ...rect };
+                if (k === 'x') {
+                  next.x = Math.min(clamp01(raw), 1 - next.w);
+                } else if (k === 'y') {
+                  next.y = Math.min(clamp01(raw), 1 - next.h);
+                } else if (k === 'w') {
+                  next.w = Math.min(Math.max(clamp01(raw), MIN_SIZE), 1 - next.x);
+                } else {
+                  next.h = Math.min(Math.max(clamp01(raw), MIN_SIZE), 1 - next.y);
+                }
+                ed.setRectAndSave(next);
+              }}
             />
           </label>
         ))}

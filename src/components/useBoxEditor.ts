@@ -45,6 +45,7 @@ export interface BoxEditorController {
   customLabel: string;
   setSel: (key: string) => void;
   setRect: (rect: OcrRect) => void;
+  setRectAndSave: (rect: OcrRect) => void;
   setLockOthers: (on: boolean) => void;
   setPresetIdx: (idx: number) => void;
   setAddCat: (cat: ConfigCategory) => void;
@@ -135,8 +136,20 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
   }, [saveDraft]);
 
   useEffect(() => {
-    db.game_configs.get(Number(configId)).then((row) => {
-      if (!row) return;
+    let cancelled = false;
+    const id = Number(configId);
+    if (!configId || !Number.isFinite(id)) {
+      setCfg(null);
+      setMsg('Invalid config ID.');
+      return;
+    }
+    db.game_configs.get(id).then((row) => {
+      if (cancelled) return;
+      if (!row || row.deletedAt) {
+        setCfg(null);
+        setMsg('Config not found or deleted.');
+        return;
+      }
       try {
         setCfg(parseGameConfig(row.configData));
         setMsg('');
@@ -145,7 +158,15 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
         setMsg(`Config rejected:\n${errorMessage(e)}`);
         logError('config load', e, { configId });
       }
+    }).catch((e) => {
+      if (cancelled) return;
+      setCfg(null);
+      setMsg(`Could not load config:\n${errorMessage(e)}`);
+      logError('config load', e, { configId });
     });
+    return () => {
+      cancelled = true;
+    };
   }, [configId]);
 
   // Load the selected field's current rect into the draft (unless mid-drag).
@@ -192,7 +213,7 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
       ctx.drawImage(image, 0, 0);
       const lineW = Math.max(2, image.naturalWidth * 0.003);
       const bounds = canvas.getBoundingClientRect();
-      const handleSize = window.matchMedia('(any-pointer: coarse)').matches ? 16 : 10;
+      const handleSize = window.matchMedia('(pointer: coarse)').matches ? 16 : 10;
       const sx = (handleSize * canvas.width) / Math.max(1, bounds.width);
       const sy = (handleSize * canvas.height) / Math.max(1, bounds.height);
       const boxes = boxesFor(latest.cfg, latest.sel, latest.rect);
@@ -206,9 +227,15 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
         ctx.strokeStyle = color;
         ctx.lineWidth = key === latest.sel ? lineW * 1.5 : lineW;
         ctx.strokeRect(px, py, pw, ph);
-        ctx.fillStyle = color;
+        const label = key === latest.sel ? `${key} (draft)` : key;
+        const labelY = Math.max(18, py - 4);
         ctx.font = '16px Poppins';
-        ctx.fillText(key === latest.sel ? `${key} (draft)` : key, px + 4, py - 4);
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+        ctx.strokeText(label, px + 4, labelY);
+        ctx.fillStyle = color;
+        ctx.fillText(label, px + 4, labelY);
         if (i === boxes.length - 1) {
           // Resize handles on the selected box.
           ctx.fillStyle = color;
@@ -319,6 +346,29 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
     setCursor(cursorFor(drag.mode, true));
   }
 
+  function applyRectToCfg(source: GameConfigData, key: string, nextRect: OcrRect): GameConfigData {
+    if (FIELD_KEYS.includes(key)) {
+      return { ...source, [key]: { ...nextRect } };
+    }
+    const [cat, idx] = key.split(':');
+    const listKey = listKeyOf(cat);
+    const list = [...(source[listKey] ?? [])];
+    const target = list[Number(idx)];
+    if (!target) return source;
+    list[Number(idx)] = { ...target, ocrRect: { ...nextRect } };
+    return { ...source, [listKey]: list };
+  }
+
+  function setRectAndSave(nextRect: OcrRect) {
+    setRect(nextRect);
+    if (!cfg) return;
+    const next = applyRectToCfg(cfg, sel, nextRect);
+    if (next === cfg) return;
+    pendingCfg.current = next;
+    setCfg(next);
+    saveDraft(next);
+  }
+
   function endDrag(e: React.PointerEvent<HTMLCanvasElement>) {
     if (e.pointerId !== pointerRef.current) return;
     pointerRef.current = null;
@@ -326,28 +376,16 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
     dragRef.current = null;
     setCursor('crosshair');
     if (!drag) return;
-    if (e.type === 'pointercancel') {
+    if (e.type === 'pointercancel' || e.type === 'lostpointercapture') {
       setRect(drag.startRect);
       return;
     }
-    // Persist the finished drag immediately into the draft config so switching
-    // fields never silently discards the box edit.
+    // Persist the finished drag immediately into the draft config using drag.key
+    // so switching fields never clobbers the previously selected box.
     const nextRect = dragRect(drag, toNorm(e));
     setRect(nextRect);
     if (cfg) {
-      let next: GameConfigData = { ...cfg };
-      if (FIELD_KEYS.includes(sel)) {
-        next = { ...next, [sel]: { ...nextRect } };
-      } else {
-        const [cat, idx] = sel.split(':');
-        const listKey = listKeyOf(cat);
-        const list = [...(next[listKey] ?? [])];
-        const target = list[Number(idx)];
-        if (target) {
-          list[Number(idx)] = { ...target, ocrRect: { ...nextRect } };
-          next = { ...next, [listKey]: list };
-        }
-      }
+      const next = applyRectToCfg(cfg, drag.key, nextRect);
       pendingCfg.current = next;
       setCfg(next);
       saveDraft(next);
@@ -396,11 +434,12 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
 
   function updateField(cat: ConfigCategory, idx: number, patch: Partial<ConfigField>) {
     if (!cfg) return;
-    // Guard key renames against duplicates (stored details are keyed by key).
+    // Guard key renames against duplicates and empty keys (stored details are keyed by key).
     if (patch.key !== undefined) {
       const current = (cfg[listKeyOf(cat)] ?? [])[idx];
       if (!current) return;
-      const clean = patch.key.trim() || current.key;
+      const clean = patch.key.trim();
+      if (!clean) return;
       const taken = allKeys(cfg);
       taken.delete(current.key);
       if (taken.has(clean)) {
@@ -509,7 +548,7 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
     void persist(next);
   }
 
-  /** P-05: keyboard move/resize on the focused canvas keeps the same draft flow as pointer drags. */
+  /** P-05: keyboard move/resize on the focused canvas keeps the same auto-save draft flow as pointer drags. */
   function onCanvasKeyDown(e: React.KeyboardEvent<HTMLCanvasElement>) {
     if (!img) return;
     const next = adjustRectWithKey(rect, e.key, {
@@ -518,7 +557,7 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
     });
     if (!next) return;
     e.preventDefault();
-    setRect(next);
+    setRectAndSave(next);
   }
 
   // Port of EditorViewModel.autoSetWeights: linearly descending 1.0 → 0.0
@@ -545,6 +584,7 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
     customLabel,
     setSel,
     setRect,
+    setRectAndSave,
     setLockOthers,
     setPresetIdx,
     setAddCat,

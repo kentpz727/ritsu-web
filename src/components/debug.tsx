@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { clearAllData, db, deleteScore, downloadFile, listConfigs, repairScores } from '../lib/db/dexie.ts';
+import { clearAllData, db, deleteScore, downloadFile, repairScores, restoreConfig } from '../lib/db/dexie.ts';
 import { loadImage, readConfigBoxes, getMatchCandidates, type BenchResult } from '../lib/ocr/bench.ts';
 import { parseGameConfig } from '../lib/config/types.ts';
 import { FileButton } from './FileButton.tsx';
 
 /** OCR test bench: image + config in, per-value output out. Engine toggle A/Bs Tesseract vs PaddleOCR. */
 export function OcrBench() {
-  const configs = useLiveQuery(() => listConfigs(), []);
+  const configs = useLiveQuery(() => db.game_configs.filter((c) => c.deletedAt == null).toArray(), []);
+  const runIdRef = useRef(0);
   const [configId, setConfigId] = useState<number | ''>('');
   const [engine, setEngine] = useState<'tesseract' | 'paddle'>('tesseract');
   const [paddleLang, setPaddleLang] = useState('ch');
@@ -26,30 +27,37 @@ export function OcrBench() {
       setStatus('Pick a game config first.');
       return;
     }
+    const runId = ++runIdRef.current;
     const row = await db.game_configs.get(Number(configId));
-    if (!row) return;
+    if (!row || runId !== runIdRef.current) return;
     try {
       const cfg = parseGameConfig(row.configData);
       const img = await loadImage(f);
+      if (runId !== runIdRef.current) return;
       if (imgUrl) URL.revokeObjectURL(imgUrl);
       // Fresh preview URL (loadImage revokes its own copy after decode).
       setImgUrl(URL.createObjectURL(f));
       setResult(null);
       setStatus(engine === 'paddle' ? 'loading PaddleOCR models (first run downloads them)…' : 'reading…');
       const candidates = await getMatchCandidates(Number(configId));
+      if (runId !== runIdRef.current) return;
       const r = await readConfigBoxes(img, cfg, {
         fallbackTitle: f.name.replace(/\.[^.]+$/, ''),
         candidates,
         engine: { type: engine, lang: paddleLang },
-        onStep: (label, done, total) => setStatus(`reading ${label}… (${done}/${total})`),
+        onStep: (label, done, total) => {
+          if (runId === runIdRef.current) setStatus(`reading ${label}… (${done}/${total})`);
+        },
       });
+      if (runId !== runIdRef.current) return;
       setResult(r);
       setStatus(
         r.missing.length > 0
           ? `missing: ${r.missing.join(', ')} — adjust boxes in BoxEditor or fix in manual entry`
-          : `all ${r.fields.length} boxes read ✓ — this screenshot would auto-save`,
+          : `all ${r.fields.length} boxes read ✓ — no missing required fields`,
       );
     } catch (e) {
+      if (runId !== runIdRef.current) return;
       setStatus(`error: ${(e as Error).message}`);
     }
   }
@@ -116,7 +124,7 @@ export function OcrBench() {
 
 /** Database inspector: raw access to everything stored on the device. */
 export function DbViewer() {
-  const configs = useLiveQuery(() => listConfigs(), []);
+  const configs = useLiveQuery(() => db.game_configs.toArray(), []);
   // P-08: counts come from indexed count(), and the tables render bounded rows
   // instead of materializing every score/detail on mount. Full exports still
   // read everything, but only when the user asks for them.
@@ -170,8 +178,19 @@ export function DbViewer() {
         </button>
         {tab === 'configs' && (
           <>
-            <button className="btn" onClick={() => downloadFile(`ritsu-configs-${Date.now()}.json`, JSON.stringify(configs ?? [], null, 2))}>Export</button>
-            <button className="btn" onClick={async () => { if (confirm('Delete ALL game configs? Scores will lose their game names.')) { await db.game_configs.clear(); setMsg('Configs cleared.'); } }}>Clear</button>
+            <button
+              className="btn"
+              onClick={() => {
+                const safe = (configs ?? []).map(({ displayIcon, ...rest }) => ({
+                  ...rest,
+                  hasDisplayIcon: displayIcon != null,
+                }));
+                downloadFile(`ritsu-configs-${Date.now()}.json`, JSON.stringify(safe, null, 2));
+              }}
+            >
+              Export
+            </button>
+            <button className="btn" onClick={async () => { if (confirm('Delete ALL game configs (including soft-deleted)? Scores will lose their game names.')) { await db.game_configs.clear(); setMsg('Configs cleared.'); } }}>Clear</button>
           </>
         )}
         {tab === 'scores' && (
@@ -190,15 +209,30 @@ export function DbViewer() {
       {msg && <p className="muted">{msg}</p>}
       {tab === 'configs' && (
         <table className="data">
-          <thead><tr><th>ID</th><th>Game</th><th>Ver</th><th>Config JSON</th><th /></tr></thead>
+          <thead><tr><th>ID</th><th>Game</th><th>Ver</th><th>Status</th><th>Config JSON</th><th /></tr></thead>
           <tbody>
             {(configs ?? []).map((c) => (
               <tr key={c.id}>
                 <td>{c.id}</td>
                 <td>{c.gameName}</td>
                 <td>{c.configVersion}</td>
+                <td>{c.deletedAt != null ? 'Deleted' : 'Active'}</td>
                 <td><span className="mini-sub">{c.configData.slice(0, 80)}{c.configData.length > 80 ? '…' : ''}</span></td>
-                <td><button className="more-link" onClick={() => c.id != null && db.game_configs.delete(c.id)}>Delete</button></td>
+                <td className="row" style={{ gap: 6 }}>
+                  {c.deletedAt != null && c.id != null && (
+                    <button className="more-link" onClick={() => void restoreConfig(c.id!)}>Restore</button>
+                  )}
+                  <button
+                    className="more-link"
+                    onClick={() => {
+                      if (c.id != null && confirm(`Permanently delete config "${c.gameName}"?`)) {
+                        void db.game_configs.delete(c.id);
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

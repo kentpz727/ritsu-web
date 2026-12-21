@@ -114,6 +114,13 @@ export async function restoreConfig(configId: number): Promise<number> {
   });
 }
 
+function parseConfigVersion(raw: unknown, fallback = 1): number {
+  if (raw === null || raw === undefined) return fallback;
+  if (typeof raw === 'string' && raw.trim() === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.max(1, Math.trunc(n)) : fallback;
+}
+
 export async function upsertConfig(gameName: string, configData: string, version: number): Promise<number> {
   return db.transaction('rw', db.game_configs, db.generic_scores, async () => {
     const existing = await db.game_configs.where('gameName').equals(gameName).first();
@@ -128,8 +135,9 @@ export async function upsertConfig(gameName: string, configData: string, version
       }
       patch.deletedAt = null;
       patch.deletedScoreIds = [];
-    }
-    if (version > existing.configVersion) {
+      patch.configData = configData;
+      patch.configVersion = version;
+    } else if (version > existing.configVersion) {
       patch.configData = configData;
       patch.configVersion = version;
     }
@@ -364,11 +372,13 @@ export interface ExportPayload {
 }
 
 export async function exportToJson(): Promise<string> {
-  const { scores: full, configs } = await readScoreSnapshot();
+  const [{ scores: full }, allConfigs] = await Promise.all([readScoreSnapshot(), db.game_configs.toArray()]);
+  const allNames = new Map(allConfigs.map((c) => [c.id, c.gameName]));
+  const activeConfigs = allConfigs.filter((c) => c.deletedAt == null);
   const payload: ExportPayload = {
     schemaVersion: 2,
     exportTimestamp: Date.now(),
-    gameConfigs: configs.map((c) => ({
+    gameConfigs: activeConfigs.map((c) => ({
       gameName: c.gameName,
       configData: c.configData,
       configVersion: c.configVersion,
@@ -387,7 +397,7 @@ export async function exportToJson(): Promise<string> {
         importTimestamp: f.score.importTimestamp,
       },
       details: f.details.map((d) => ({ key: d.key, value: d.value, category: d.category })),
-      gameName: f.gameName,
+      gameName: f.gameName !== 'Unknown' ? f.gameName : (allNames.get(f.score.configId) ?? f.gameName),
     })),
   };
   return JSON.stringify(payload, null, 2);
@@ -412,6 +422,17 @@ export async function importFromJson(json: string): Promise<ImportReport> {
   return db.transaction('rw', db.game_configs, db.generic_scores, db.score_details, () => restoreBackup(raw));
 }
 
+function parseImportTimestamp(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) return raw;
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    const asNum = Number(raw);
+    if (Number.isFinite(asNum) && asNum >= 0) return asNum;
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return Date.now();
+}
+
 async function restoreBackup(payload: object): Promise<ImportReport> {
   const raw = payload as {
     scores: unknown[];
@@ -430,7 +451,7 @@ async function restoreBackup(payload: object): Promise<ImportReport> {
     if (!gameName || !configData) continue;
     const validated = validateGameConfigJson(configData);
     if (!validated.config || validated.errors.length > 0) continue;
-    const version = Number.isFinite(Number(c.configVersion)) ? Math.max(1, Math.trunc(Number(c.configVersion))) : 1;
+    const version = parseConfigVersion(c.configVersion, validated.config.configVersion ?? 1);
     const existing = await db.game_configs.where('gameName').equals(gameName).first();
     const shouldCount = !existing || existing.deletedAt != null || version > existing.configVersion;
     await upsertConfig(gameName, JSON.stringify(validated.config), version);
@@ -447,14 +468,15 @@ async function restoreBackup(payload: object): Promise<ImportReport> {
     // Android nested shape, or legacy flat web shape.
     const nested = s as unknown as ExportPayload['scores'][number];
     const flat = s as unknown as ScoreRow & { details?: ScoreDetailRow[]; gameName?: string };
-    const gameName = (nested.gameName ?? flat.gameName ?? '') as string;
+    const rawGameName = nested.gameName ?? flat.gameName ?? '';
+    const gameName = typeof rawGameName === 'string' ? rawGameName.trim() : '';
     const g = (nested.genericScore ?? flat) as ExportPayload['scores'][number]['genericScore'];
     const configId = idByGame.get(gameName);
     if (configId == null) {
       if (gameName) skippedGames.add(gameName);
       continue;
     }
-    const details = (nested.details ?? flat.details ?? []) as Array<{ key: string; value: string; category: string }>;
+    const details = (nested.details ?? flat.details ?? []) as Array<{ key?: unknown; value?: unknown; category?: unknown }>;
     if (!Array.isArray(details) || details.some((d) => !d || typeof d !== 'object' || Array.isArray(d))) {
       throw new Error(`Invalid score details at row ${index + 1}`);
     }
@@ -468,9 +490,13 @@ async function restoreBackup(payload: object): Promise<ImportReport> {
       maxCombo: Number(g.maxCombo) || 0,
       accuracy: Number(g.accuracy) || 0,
       playRank: String(g.playRank ?? ''),
-      playTimestamp: Number(g.playTimestamp) || Date.now(),
+      playTimestamp: parseImportTimestamp(g.playTimestamp),
       importTimestamp: Number.isFinite(Number(g.importTimestamp)) && Number(g.importTimestamp) > 0 ? Number(g.importTimestamp) : undefined,
-      details: details.map((d) => ({ key: String(d.key), value: String(d.value), category: String(d.category) })),
+      details: details.map((d) => ({
+        key: String(d.key ?? ''),
+        value: String(d.value ?? ''),
+        category: String(d.category ?? ''),
+      })),
     });
     if (saved.duplicate) duplicates++;
     else imported++;

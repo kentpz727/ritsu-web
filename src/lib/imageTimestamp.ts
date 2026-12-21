@@ -4,6 +4,7 @@
  */
 
 const READ_LIMIT_BYTES = 256 * 1024;
+const FULL_SCAN_LIMIT_BYTES = 20 * 1024 * 1024;
 const EXIF_DATETIME_RE = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
 const EXIF_OFFSET_RE = /^([+-])(\d{2}):(\d{2})$/;
 
@@ -29,6 +30,14 @@ function parseExifDate(dateStr: string, offsetStr?: string): number | null {
   const minute = Number(mi);
   const second = Number(s);
   if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+    return null;
+  }
+  const calCheck = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (
+    calCheck.getUTCFullYear() !== year ||
+    calCheck.getUTCMonth() !== month - 1 ||
+    calCheck.getUTCDate() !== day
+  ) {
     return null;
   }
   if (offsetStr) {
@@ -58,12 +67,22 @@ function parseIfd(
   tiffStart: number,
   ifdOffset: number,
   le: boolean,
-): { dateTime?: string; dateTimeOriginal?: string; dateTimeDigitized?: string; offsetOriginal?: string; exifIfdPtr?: number } {
+): {
+  dateTime?: string;
+  dateTimeOriginal?: string;
+  dateTimeDigitized?: string;
+  offsetTime?: string;
+  offsetOriginal?: string;
+  offsetDigitized?: string;
+  exifIfdPtr?: number;
+} {
   const out: {
     dateTime?: string;
     dateTimeOriginal?: string;
     dateTimeDigitized?: string;
+    offsetTime?: string;
     offsetOriginal?: string;
+    offsetDigitized?: string;
     exifIfdPtr?: number;
   } = {};
   const absIfd = tiffStart + ifdOffset;
@@ -76,7 +95,9 @@ function parseIfd(
     if (tag === 0x0132) out.dateTime = readTiffAsciiValue(view, tiffStart, entry, le) ?? undefined;
     else if (tag === 0x9003) out.dateTimeOriginal = readTiffAsciiValue(view, tiffStart, entry, le) ?? undefined;
     else if (tag === 0x9004) out.dateTimeDigitized = readTiffAsciiValue(view, tiffStart, entry, le) ?? undefined;
+    else if (tag === 0x9010) out.offsetTime = readTiffAsciiValue(view, tiffStart, entry, le) ?? undefined;
     else if (tag === 0x9011) out.offsetOriginal = readTiffAsciiValue(view, tiffStart, entry, le) ?? undefined;
+    else if (tag === 0x9012) out.offsetDigitized = readTiffAsciiValue(view, tiffStart, entry, le) ?? undefined;
     else if (tag === 0x8769) out.exifIfdPtr = view.getUint32(entry + 8, le);
   }
   return out;
@@ -94,8 +115,11 @@ function parseTiffExif(view: DataView, tiffStart: number): number | null {
   if (ifd0.exifIfdPtr != null) {
     exif = parseIfd(view, tiffStart, ifd0.exifIfdPtr, le);
   }
-  const offset = exif.offsetOriginal;
-  for (const candidate of [exif.dateTimeOriginal, exif.dateTimeDigitized, ifd0.dateTime]) {
+  for (const [candidate, offset] of [
+    [exif.dateTimeOriginal, exif.offsetOriginal],
+    [exif.dateTimeDigitized, exif.offsetDigitized],
+    [ifd0.dateTime, exif.offsetTime ?? ifd0.offsetTime],
+  ] as const) {
     if (candidate) {
       const ts = parseExifDate(candidate, offset);
       if (ts != null) return ts;
@@ -119,7 +143,8 @@ function parseJpeg(view: DataView): number | null {
     if (len < 2 || pos + 2 + len > view.byteLength) break;
     if (marker === 0xe1 && len >= 8) {
       if (readAscii(view, pos + 4, 4) === 'Exif' && view.getUint8(pos + 8) === 0 && view.getUint8(pos + 9) === 0) {
-        return parseTiffExif(view, pos + 10);
+        const ts = parseTiffExif(view, pos + 10);
+        if (ts != null) return ts;
       }
     }
     pos += 2 + len;
@@ -141,7 +166,8 @@ function parsePng(view: DataView): number | null {
     if (dataStart + len > view.byteLength) break;
     if (type === 'eXIf') {
       const start = readAscii(view, dataStart, 4) === 'Exif' ? dataStart + 6 : dataStart;
-      return parseTiffExif(view, start);
+      const ts = parseTiffExif(view, start);
+      if (ts != null) return ts;
     }
     if (type === 'tEXt' && len > 14) {
       const kw = readAscii(view, dataStart, Math.min(len, 20));
@@ -170,7 +196,8 @@ function parseWebp(view: DataView): number | null {
     if (dataStart + len > view.byteLength) break;
     if (id === 'EXIF') {
       const start = readAscii(view, dataStart, 4) === 'Exif' ? dataStart + 6 : dataStart;
-      return parseTiffExif(view, start);
+      const ts = parseTiffExif(view, start);
+      if (ts != null) return ts;
     }
     pos = dataStart + len + (len & 1);
   }
@@ -194,6 +221,12 @@ export async function getImagePlayTimestamp(file: File): Promise<number> {
     const buf = await slice.arrayBuffer();
     const exif = extractExifTimestamp(buf);
     if (exif != null) return exif;
+    // PNG/WebP can store eXIf/EXIF/tEXt chunks after image data past 256 KB.
+    if (file.size > READ_LIMIT_BYTES && file.size <= FULL_SCAN_LIMIT_BYTES) {
+      const fullBuf = await file.arrayBuffer();
+      const fullExif = extractExifTimestamp(fullBuf);
+      if (fullExif != null) return fullExif;
+    }
   } catch {
     // Fall back to file timestamp on any read error.
   }

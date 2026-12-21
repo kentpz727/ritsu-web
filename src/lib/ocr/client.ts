@@ -10,7 +10,7 @@ export { hasCJK };
 export type OcrLang = 'eng' | 'jpn' | 'chi_sim';
 export type OcrKind = 'number' | 'text';
 
-const workerCache = new Map<OcrLang, Awaited<ReturnType<typeof createWorker>>>();
+const workerCache = new Map<OcrLang, Promise<Awaited<ReturnType<typeof createWorker>>>>();
 
 /**
  * P-12: workers live for the tab lifetime by design (model download is
@@ -25,13 +25,16 @@ function ensureUnloadHook(): void {
   });
 }
 
-async function getWorker(lang: OcrLang) {
+function getWorker(lang: OcrLang) {
   const cached = workerCache.get(lang);
   if (cached) return cached;
-  const worker = await createWorker(lang);
   ensureUnloadHook();
-  workerCache.set(lang, worker);
-  return worker;
+  const task = createWorker(lang).catch((e) => {
+    workerCache.delete(lang);
+    throw e;
+  });
+  workerCache.set(lang, task);
+  return task;
 }
 
 export interface OcrProgress {
@@ -49,15 +52,21 @@ async function recognize(
   psm?: string,
 ): Promise<{ text: string; confidence: number }> {
   const worker = await getWorker(lang);
-  await worker.setParameters({
-    tessedit_pageseg_mode: (psm ?? (kind === 'number' ? '7' : '6')) as unknown as never,
-    ...(kind === 'number'
-      ? { tessedit_char_whitelist: whitelist ?? '0123456789,.%' }
-      : {}),
-  });
-  const { data } = await worker.recognize(preprocess(canvas));
-  const text = kind === 'number' ? cleanupNumeric(data.text) : longestLine(data.text);
-  return { text, confidence: text ? (data.confidence ?? 0) : 0 };
+  try {
+    await worker.setParameters({
+      tessedit_pageseg_mode: (psm ?? (kind === 'number' ? '7' : '6')) as unknown as never,
+      ...(kind === 'number'
+        ? { tessedit_char_whitelist: whitelist ?? '0123456789,.%' }
+        : {}),
+    });
+    const { data } = await worker.recognize(preprocess(canvas));
+    const text = kind === 'number' ? cleanupNumeric(data.text) : longestLine(data.text);
+    return { text, confidence: text ? (data.confidence ?? 0) : 0 };
+  } catch (e) {
+    workerCache.delete(lang);
+    void worker.terminate().catch(() => {});
+    throw e;
+  }
 }
 
 export async function ocrCanvas(
@@ -94,6 +103,11 @@ export async function ocrText(canvas: HTMLCanvasElement): Promise<string> {
 }
 
 export async function terminateOcr(): Promise<void> {
-  for (const w of workerCache.values()) await w.terminate();
+  const entries = [...workerCache.values()];
   workerCache.clear();
+  await Promise.all(
+    entries.map((p) =>
+      p.then((w) => w.terminate()).catch(() => {}),
+    ),
+  );
 }

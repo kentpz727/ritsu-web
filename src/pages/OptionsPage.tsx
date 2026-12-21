@@ -94,18 +94,30 @@ export default function OptionsPage() {
       for (const entry of list) {
         if (!entry || typeof entry !== 'object') continue;
         const rec = entry as Record<string, unknown>;
-        const obj = rec.configData && typeof rec.configData === 'object'
-          ? rec.configData
-          : typeof rec.configData === 'string'
-            ? JSON.parse(rec.configData)
-            : entry;
+        let obj: unknown;
+        if (rec.configData && typeof rec.configData === 'object') {
+          obj = rec.configData;
+        } else if (typeof rec.configData === 'string') {
+          try {
+            obj = JSON.parse(rec.configData) as unknown;
+          } catch (e) {
+            errors.push(`Invalid configData JSON: ${errorMessage(e)}`);
+            continue;
+          }
+        } else {
+          obj = entry;
+        }
         const result = validateGameConfigObject(obj);
         if (!result.config || result.errors.length > 0) {
           errors.push(formatConfigIssues(result.errors));
           continue;
         }
-        const ver = Number.isFinite(Number(rec.configVersion))
-          ? Math.max(1, Math.trunc(Number(rec.configVersion)))
+        const rawVer = rec.configVersion;
+        const parsedVer = rawVer !== null && rawVer !== undefined && !(typeof rawVer === 'string' && rawVer.trim() === '')
+          ? Number(rawVer)
+          : NaN;
+        const ver = Number.isFinite(parsedVer)
+          ? Math.max(1, Math.trunc(parsedVer))
           : (result.config.configVersion ?? 1);
         const existing = existingByName.get(result.config.gameName);
         const willWrite = !existing || existing.deletedAt != null || ver > existing.configVersion;
@@ -126,16 +138,34 @@ export default function OptionsPage() {
   }
 
   function update(patch: Partial<AppearanceSettings>) {
-    const next = { ...settings, ...patch };
-    setSettings(next);
-    saveAppearance(next);
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        saveAppearance(next);
+      } catch (e) {
+        logError('save appearance', e);
+        setMsg(`Could not save setting: ${errorMessage(e)}`);
+      }
+      return next;
+    });
   }
 
   async function onPickFavicon(file: File) {
     try {
       const dataUrl = await fileToFaviconDataUrl(file);
-      update({ customFavicon: dataUrl });
-      setMsg('Custom tab icon updated.');
+      let saved = true;
+      setSettings((prev) => {
+        const next = { ...prev, customFavicon: dataUrl };
+        try {
+          saveAppearance(next);
+        } catch (e) {
+          saved = false;
+          logError('custom favicon save', e);
+          setMsg(`Icon could not be saved (storage full?): ${errorMessage(e)}`);
+        }
+        return saved ? next : prev;
+      });
+      if (saved) setMsg('Custom tab icon updated.');
     } catch (e) {
       logError('custom favicon', e);
       setMsg(`Icon failed: ${errorMessage(e)}`);

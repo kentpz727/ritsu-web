@@ -32,6 +32,7 @@ export default function ConfigsPage() {
   const [newMiscType, setNewMiscType] = useState<ConfigFieldType>('boolean');
   const [editJson, setEditJson] = useState('');
   const [editIcon, setEditIcon] = useState<Blob | null>(null);
+  const [editIconDirty, setEditIconDirty] = useState(false);
   const [editErr, setEditErr] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<GameConfigRow | null>(null);
   const [deleteInput, setDeleteInput] = useState('');
@@ -48,17 +49,27 @@ export default function ConfigsPage() {
 
   async function confirmDelete() {
     if (!deleteTarget?.id) return;
-    const count = await softDeleteConfig(deleteTarget.id);
-    setLastDeleted({ id: deleteTarget.id, name: deleteTarget.gameName, count });
-    setMsg(`Deleted ${deleteTarget.gameName}; ${count} score${count === 1 ? '' : 's'} unlinked.`);
-    setDeleteTarget(null);
-    setDeleteInput('');
+    try {
+      const count = await softDeleteConfig(deleteTarget.id);
+      setLastDeleted({ id: deleteTarget.id, name: deleteTarget.gameName, count });
+      setMsg('');
+      setDeleteTarget(null);
+      setDeleteInput('');
+    } catch (e) {
+      logError('config delete', e, { configId: deleteTarget.id });
+      setMsg(`Delete failed: ${errorMessage(e)}`);
+    }
   }
 
   async function undoDelete(id: number, name: string) {
-    const count = await restoreConfig(id);
-    setLastDeleted(null);
-    setMsg(`Restored ${name} and ${count} score link${count === 1 ? '' : 's'}.`);
+    try {
+      const count = await restoreConfig(id);
+      setLastDeleted(null);
+      setMsg(`Restored ${name} and ${count} score link${count === 1 ? '' : 's'}.`);
+    } catch (e) {
+      logError('config restore', e, { configId: id });
+      setMsg(`Restore failed: ${errorMessage(e)}`);
+    }
   }
 
   async function submitAdd() {
@@ -67,8 +78,9 @@ export default function ConfigsPage() {
       setAddErr('Give the game a name.');
       return;
     }
-    if ((configs ?? []).some((c) => c.gameName.toLowerCase() === clean.toLowerCase())) {
-      setAddErr(`A config for "${clean}" already exists.`);
+    const allKnown = [...(configs ?? []), ...(deletedConfigs ?? [])];
+    if (allKnown.some((c) => c.gameName.toLowerCase() === clean.toLowerCase())) {
+      setAddErr(`A config for "${clean}" already exists (check Recently deleted if hidden).`);
       return;
     }
     const ver = Number.parseInt(newVersion, 10);
@@ -90,14 +102,19 @@ export default function ConfigsPage() {
       setAddErr(`Config rejected: ${formatConfigIssues(validated.errors)}`);
       return;
     }
-    await upsertConfig(clean, JSON.stringify(validated.config), ver);
-    setNewName('');
-    setNewVersion('1');
-    setNewUseRankOcr(true);
-    setNewUseAccuracyOcr(false);
-    setAddErr('');
-    setShowAdd(false);
-    setMsg(`Created blank config for ${clean} — open BoxEditor to add its metrics.`);
+    try {
+      await upsertConfig(clean, JSON.stringify(validated.config), ver);
+      setNewName('');
+      setNewVersion('1');
+      setNewUseRankOcr(true);
+      setNewUseAccuracyOcr(false);
+      setAddErr('');
+      setShowAdd(false);
+      setMsg(`Created blank config for ${clean} — open BoxEditor to add its metrics.`);
+    } catch (e) {
+      logError('config add', e);
+      setAddErr(`Could not create config: ${errorMessage(e)}`);
+    }
   }
 
   function openEdit(c: GameConfigRow) {
@@ -105,15 +122,16 @@ export default function ConfigsPage() {
     setEditName(c.gameName);
     setEditVersion(String(c.configVersion));
     setEditIcon(c.displayIcon ?? null);
+    setEditIconDirty(false);
+    setNewMiscKey('');
+    setNewMiscLabel('');
+    setNewMiscType('boolean');
     setEditErr('');
     try {
       const parsed = parseGameConfig(c.configData);
       setEditUseRankOcr(parsed.useRankOcr ?? true);
       setEditUseAccuracyOcr(parsed.useAccuracyOcr ?? false);
       setEditMisc((parsed.misc ?? []).map((m) => ({ ...m })));
-      setNewMiscKey('');
-      setNewMiscLabel('');
-      setNewMiscType('boolean');
       setEditJson(JSON.stringify(JSON.parse(c.configData), null, 2));
     } catch {
       setEditUseRankOcr(true);
@@ -151,9 +169,11 @@ export default function ConfigsPage() {
       if (Array.isArray(obj.misc)) {
         setEditMisc(
           obj.misc
-            .filter((m): m is ConfigField => Boolean(m && typeof m === 'object'))
+            .filter((m): m is ConfigField => Boolean(m && typeof m === 'object' && typeof (m as ConfigField).key === 'string'))
             .map((m) => ({ ...m })),
         );
+      } else if (!('misc' in obj)) {
+        setEditMisc([]);
       }
     } catch {
       // Allow intermediate invalid JSON while typing.
@@ -167,7 +187,8 @@ export default function ConfigsPage() {
       setEditErr('Give the game a name.');
       return;
     }
-    if ((configs ?? []).some((c) => c.id !== editTarget.id && c.gameName.toLowerCase() === clean.toLowerCase())) {
+    const allKnown = [...(configs ?? []), ...(deletedConfigs ?? [])];
+    if (allKnown.some((c) => c.id !== editTarget.id && c.gameName.toLowerCase() === clean.toLowerCase())) {
       setEditErr(`A config for "${clean}" already exists.`);
       return;
     }
@@ -196,11 +217,18 @@ export default function ConfigsPage() {
       setEditErr(`Config rejected: ${formatConfigIssues(validated.errors)}`);
       return;
     }
-    await updateConfigDetails(editTarget.id, clean, JSON.stringify(validated.config), ver);
-    setEditTarget(null);
-    setEditErr('');
-    const warns = validated.warnings.map((w) => `${w.path}: ${w.message}`);
-    setMsg(`Updated ${clean} (v${ver}).` + (warns.length > 0 ? `\n${warns.join('\n')}` : ''));
+    try {
+      await updateConfigDetails(editTarget.id, clean, JSON.stringify(validated.config), ver);
+      if (editIconDirty) await setGameIcon(editTarget.id, editIcon);
+      setEditTarget(null);
+      setEditIconDirty(false);
+      setEditErr('');
+      const warns = validated.warnings.map((w) => `${w.path}: ${w.message}`);
+      setMsg(`Updated ${clean} (v${ver}).` + (warns.length > 0 ? `\n${warns.join('\n')}` : ''));
+    } catch (e) {
+      logError('config edit', e, { configId: editTarget.id });
+      setEditErr(`Could not save config: ${errorMessage(e)}`);
+    }
   }
 
   async function importJson(text: string) {
@@ -410,9 +438,8 @@ export default function ConfigsPage() {
                   if (!f || editTarget.id == null) return;
                   try {
                     const blob = await fileToIconBlob(f);
-                    await setGameIcon(editTarget.id, blob);
                     setEditIcon(blob);
-                    setMsg(`Logo set for ${editName || editTarget.gameName}.`);
+                    setEditIconDirty(true);
                   } catch (err) {
                     logError('config logo', err, { configId: editTarget.id });
                     setEditErr(`Logo failed: ${errorMessage(err)}`);
@@ -425,11 +452,9 @@ export default function ConfigsPage() {
               {editIcon && (
                 <button
                   className="btn"
-                  onClick={async () => {
-                    if (editTarget.id == null) return;
-                    await setGameIcon(editTarget.id, null);
+                  onClick={() => {
                     setEditIcon(null);
-                    setMsg(`Logo removed for ${editName || editTarget.gameName}.`);
+                    setEditIconDirty(true);
                   }}
                 >
                   <MaterialIcon name="delete" size={16} />
@@ -563,7 +588,7 @@ export default function ConfigsPage() {
                       setEditErr('Enter both a key and label for the achievement/misc field.');
                       return;
                     }
-                    const existingKeys = new Set(editMisc.map((m) => m.key.toLowerCase()));
+                    const existingKeys = new Set(editMisc.filter((m) => typeof m.key === 'string').map((m) => m.key.toLowerCase()));
                     try {
                       const raw = JSON.parse(editJson) as Record<string, unknown>;
                       for (const listKey of ['judgments', 'metrics', 'misc'] as const) {

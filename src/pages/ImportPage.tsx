@@ -10,7 +10,7 @@ import {
   type BenchGeneric,
 } from '../lib/ocr/bench.ts';
 import { parseGameConfig, type GameConfigData } from '../lib/config/types.ts';
-import { parseDifficultySort } from '../lib/calc/scoring.ts';
+import { calculateAccuracy, parseDifficultySort, universalCombo } from '../lib/calc/scoring.ts';
 import { getImagePlayTimestamp } from '../lib/imageTimestamp.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import { subscribePastedFiles } from '../lib/pasteBus.ts';
@@ -77,6 +77,7 @@ export default function ImportPage() {
   const [paddleLang, setPaddleLang] = useState('ch');
   const [reviewBeforeSave, setReviewBeforeSave] = useState(false);
   const [editField, setEditField] = useState<{ jobId: number; index: number; label: string; value: string; kind: 'text' | 'number' | 'boolean' } | null>(null);
+  const [editErr, setEditErr] = useState('');
   const editDialogRef = useRef<HTMLDialogElement>(null);
   // Screenshots arriving via clipboard paste (Print Screen -> Ctrl+V).
   const [staged, setStaged] = useState<Array<{ id: number; file: File }>>([]);
@@ -289,19 +290,56 @@ export default function ImportPage() {
       else initial = '';
     }
     setEditField({ jobId: job.id, index, label: field.label, value: initial, kind: meta.kind });
+    setEditErr('');
     requestAnimationFrame(() => editDialogRef.current?.showModal());
   }
 
   function applyFieldEdit() {
     if (!editField) return;
+    const job = jobs.find((j) => j.id === editField.jobId);
+    if (!job?.pending) {
+      editDialogRef.current?.close();
+      setEditField(null);
+      return;
+    }
+    const p = job.pending;
+    const meta = fieldMeta(editField.label, p.config);
+    const val = editField.value.trim();
+
+    if (editField.label === 'Score' || editField.label === 'Combo') {
+      const cleaned = val.replace(/,/g, '');
+      const n = Number(cleaned);
+      if (!cleaned || !Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
+        setEditErr(`Enter a non-negative whole number for ${editField.label}.`);
+        return;
+      }
+    } else if (editField.label === 'Accuracy') {
+      const cleaned = val.replace(/%/g, '');
+      const n = Number(cleaned);
+      if (!cleaned || !Number.isFinite(n) || n < 0 || n > 100) {
+        setEditErr('Enter an accuracy between 0 and 100.');
+        return;
+      }
+    } else if (meta.detailKey && meta.kind === 'number' && val !== '') {
+      const cleaned = val.replace(/,/g, '');
+      const n = Number(cleaned);
+      if (!Number.isFinite(n)) {
+        setEditErr(`Enter a valid number for ${editField.label}.`);
+        return;
+      }
+      if (meta.category === 'Judgment' && (n < 0 || !Number.isInteger(n))) {
+        setEditErr(`Enter a non-negative whole number for ${editField.label}.`);
+        return;
+      }
+    }
+
     setJobs((prev) =>
       prev.map((j) => {
         if (j.id !== editField.jobId || !j.pending) return j;
-        const p = j.pending;
-        const g: BenchGeneric = { ...p.generic };
-        let details = p.details.map((d) => ({ ...d }));
-        const meta = fieldMeta(editField.label, p.config);
-        const val = editField.value.trim();
+        const pj = j.pending;
+        const g: BenchGeneric = { ...pj.generic };
+        let details = pj.details.map((d) => ({ ...d }));
+        const m = fieldMeta(editField.label, pj.config);
         let display = val || '—';
 
         if (editField.label === 'Title') g.title = val;
@@ -311,45 +349,63 @@ export default function ImportPage() {
           g.difficultySortValue = parseDifficultySort(val);
         } else if (editField.label === 'Rank') g.playRank = val;
         else if (editField.label === 'Score') {
-          const cleaned = val.replace(/,/g, '');
-          const n = Number(cleaned);
-          if (!cleaned || !Number.isFinite(n) || n < 0) return j;
-          g.totalScore = Math.trunc(n);
+          g.totalScore = Math.trunc(Number(val.replace(/,/g, '')));
           display = String(g.totalScore);
         } else if (editField.label === 'Combo') {
-          const cleaned = val.replace(/,/g, '');
-          const n = Number(cleaned);
-          if (!cleaned || !Number.isFinite(n) || n < 0) return j;
-          g.maxCombo = Math.trunc(n);
+          g.maxCombo = Math.trunc(Number(val.replace(/,/g, '')));
           display = `${g.maxCombo}`;
         } else if (editField.label === 'Accuracy') {
-          const cleaned = val.replace(/%/g, '');
-          const n = Number(cleaned);
-          if (!cleaned || !Number.isFinite(n) || n < 0 || n > 100) return j;
-          g.accuracy = n;
+          g.accuracy = Number(val.replace(/%/g, ''));
           display = `${g.accuracy}`;
-        } else if (meta.detailKey && meta.category) {
-          const idx = details.findIndex((d) => d.key === meta.detailKey);
-          const stored = meta.kind === 'boolean' ? (val === 'true' ? 'true' : 'false') : val;
+        } else if (m.detailKey && m.category) {
+          const idx = details.findIndex((d) => d.key === m.detailKey);
+          const stored = m.kind === 'boolean' ? (val === 'true' ? 'true' : 'false') : val;
           if (idx >= 0) details[idx] = { ...details[idx], value: stored };
-          else details = [...details, { key: meta.detailKey, value: stored, category: meta.category }];
-          display = meta.kind === 'boolean' ? (stored === 'true' ? 'Detected' : 'Not detected') : stored || '—';
+          else details = [...details, { key: m.detailKey, value: stored, category: m.category }];
+          display = m.kind === 'boolean' ? (stored === 'true' ? 'Detected' : 'Not detected') : stored || '—';
         }
 
-        const results = j.results.map((r, i) =>
+        let results = j.results.map((r, i) =>
           i === editField.index ? { ...r, value: display, ok: true, auto: false, guessedFrom: undefined } : r,
         );
-        const missing = p.missing.filter((m) => m !== editField.label);
+
+        // Recompute derived accuracy / combo when a judgment value is edited.
+        if (m.category === 'Judgment') {
+          const jVals: Record<string, number> = {};
+          for (const d of details) {
+            if (d.category === 'Judgment') {
+              const num = Number(d.value.replace(/,/g, ''));
+              if (Number.isFinite(num)) jVals[d.key] = num;
+            }
+          }
+          if (!pj.config.useAccuracyOcr) {
+            const nextAcc = calculateAccuracy(jVals, pj.config);
+            if (Number.isFinite(nextAcc)) {
+              g.accuracy = nextAcc;
+              results = results.map((r) => (r.label === 'Accuracy' ? { ...r, value: `${nextAcc.toFixed(2)}%`, ok: true } : r));
+            }
+          }
+          if (!pj.config.comboRect) {
+            const nextCombo = universalCombo(pj.config, jVals);
+            if (Number.isFinite(nextCombo)) {
+              g.maxCombo = nextCombo;
+              results = results.map((r) => (r.label === 'Combo' ? { ...r, value: String(nextCombo), ok: true } : r));
+            }
+          }
+        }
+
+        const missing = pj.missing.filter((ms) => ms !== editField.label);
         return {
           ...j,
           results,
           status: missing.length > 0 ? `Missing: ${missing.join(', ')}` : 'Ready to save',
-          pending: { ...p, generic: g, details, missing },
+          pending: { ...pj, generic: g, details, missing },
         };
       }),
     );
     editDialogRef.current?.close();
     setEditField(null);
+    setEditErr('');
   }
 
   async function saveAllReady() {
@@ -613,13 +669,17 @@ export default function ImportPage() {
                 type={editField.kind === 'number' ? 'text' : 'text'}
                 inputMode={editField.kind === 'number' ? 'decimal' : undefined}
                 value={editField.value}
-                onChange={(e) => setEditField({ ...editField, value: e.target.value })}
+                onChange={(e) => {
+                  setEditField({ ...editField, value: e.target.value });
+                  if (editErr) setEditErr('');
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') applyFieldEdit();
                 }}
                 style={{ marginBottom: 12 }}
               />
             )}
+            {editErr && <p style={{ color: 'var(--danger)', fontSize: 12, margin: '0 0 10px' }}>{editErr}</p>}
             <div className="row" style={{ justifyContent: 'flex-end' }}>
               <button
                 className="btn"

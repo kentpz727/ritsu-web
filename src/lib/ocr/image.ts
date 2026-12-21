@@ -73,7 +73,7 @@ export function matchColor(img: ImageData, target: [number, number, number], thr
       Math.sqrt(
         (img.data[i] - target[0]) ** 2 + (img.data[i + 1] - target[1]) ** 2 + (img.data[i + 2] - target[2]) ** 2,
       ) / 441.67;
-    if (d < threshold) hits++;
+    if (d <= threshold) hits++;
   }
   return hits / total > 0.1;
 }

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { isMissField } from '../lib/calc/scoring.ts';
 import { listKeyOf } from '../lib/config/boxGeometry.ts';
 import {
@@ -8,6 +9,29 @@ import {
   type OcrRect,
 } from '../lib/config/types.ts';
 import type { BoxEditorController } from './useBoxEditor.ts';
+
+function KeyInput({ value, onCommit }: { value: string; onCommit: (next: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  return (
+    <input
+      className="input"
+      value={draft}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        if (next.trim() !== '') onCommit(next);
+      }}
+      onBlur={() => {
+        const trimmed = draft.trim();
+        if (!trimmed) setDraft(value);
+        else if (trimmed !== value) onCommit(trimmed);
+      }}
+    />
+  );
+}
 
 /** Slots, per-category field CRUD, weighting, and add-metric form (P-10). */
 export function FieldPanel({ ed }: { ed: BoxEditorController }) {
@@ -86,7 +110,7 @@ export function FieldPanel({ ed }: { ed: BoxEditorController }) {
           {(cfg?.[listKeyOf(cat)] ?? []).map((f, i) => (
             <div
               className="board-row"
-              key={`${f.key}-${i}`}
+              key={i}
               style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}
             >
               <label style={{ fontSize: 11, flex: '1 1 120px' }}>
@@ -99,11 +123,7 @@ export function FieldPanel({ ed }: { ed: BoxEditorController }) {
               </label>
               <label style={{ fontSize: 11, flex: '1 1 110px' }}>
                 Key
-                <input
-                  className="input"
-                  value={f.key}
-                  onChange={(e) => ed.updateField(cat, i, { key: e.target.value })}
-                />
+                <KeyInput value={f.key} onCommit={(next) => ed.updateField(cat, i, { key: next })} />
               </label>
               <label style={{ fontSize: 11 }}>
                 Category

@@ -26,6 +26,10 @@ export default function ConfigsPage() {
   const [editVersion, setEditVersion] = useState('1');
   const [editUseRankOcr, setEditUseRankOcr] = useState(true);
   const [editUseAccuracyOcr, setEditUseAccuracyOcr] = useState(false);
+  const [editMisc, setEditMisc] = useState<Array<{ key: string; label: string; shortLabel?: string; type: 'boolean' | 'string' }>>([]);
+  const [newMiscKey, setNewMiscKey] = useState('');
+  const [newMiscLabel, setNewMiscLabel] = useState('');
+  const [newMiscType, setNewMiscType] = useState<'boolean' | 'string'>('boolean');
   const [editJson, setEditJson] = useState('');
   const [editIcon, setEditIcon] = useState<Blob | null>(null);
   const [editErr, setEditErr] = useState('');
@@ -106,10 +110,22 @@ export default function ConfigsPage() {
       const parsed = parseGameConfig(c.configData);
       setEditUseRankOcr(parsed.useRankOcr ?? true);
       setEditUseAccuracyOcr(parsed.useAccuracyOcr ?? false);
+      setEditMisc(
+        (parsed.misc ?? []).map((m) => ({
+          key: m.key,
+          label: m.label,
+          ...(m.shortLabel ? { shortLabel: m.shortLabel } : {}),
+          type: m.type === 'boolean' ? 'boolean' : 'string',
+        })),
+      );
+      setNewMiscKey('');
+      setNewMiscLabel('');
+      setNewMiscType('boolean');
       setEditJson(JSON.stringify(JSON.parse(c.configData), null, 2));
     } catch {
       setEditUseRankOcr(true);
       setEditUseAccuracyOcr(false);
+      setEditMisc([]);
       setEditJson(c.configData);
     }
   }
@@ -133,6 +149,18 @@ export default function ConfigsPage() {
       }
       if (typeof obj.useRankOcr === 'boolean') setEditUseRankOcr(obj.useRankOcr);
       if (typeof obj.useAccuracyOcr === 'boolean') setEditUseAccuracyOcr(obj.useAccuracyOcr);
+      if (Array.isArray(obj.misc)) {
+        setEditMisc(
+          obj.misc
+            .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+            .map((m) => ({
+              key: typeof m.key === 'string' ? m.key : '',
+              label: typeof m.label === 'string' ? m.label : '',
+              ...(typeof m.shortLabel === 'string' && m.shortLabel ? { shortLabel: m.shortLabel } : {}),
+              type: m.type === 'boolean' ? 'boolean' : 'string',
+            })),
+        );
+      }
     } catch {
       // Allow intermediate invalid JSON while typing.
     }
@@ -167,6 +195,7 @@ export default function ConfigsPage() {
       configVersion: ver,
       useRankOcr: editUseRankOcr,
       useAccuracyOcr: editUseAccuracyOcr,
+      misc: editMisc,
     };
     const validated = validateGameConfigObject(updated);
     if (!validated.config) {
@@ -468,6 +497,89 @@ export default function ConfigsPage() {
             <p className="muted" style={{ margin: '0 0 12px', fontSize: 12 }}>
               Disable this if the game doesn’t show accuracy percentage. Ritsu will calculate it from judge counts instead.
             </p>
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Achievements &amp; misc fields</div>
+              {editMisc.length === 0 ? (
+                <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>
+                  No achievement/misc fields yet (e.g. FC = Full Combo, AP = All Perfect).
+                </p>
+              ) : (
+                <div style={{ display: 'grid', gap: 6, marginBottom: 8 }}>
+                  {editMisc.map((m, i) => (
+                    <div className="row" key={`${m.key}-${i}`} style={{ gap: 6, alignItems: 'center' }}>
+                      <span className="pill" style={{ fontSize: 11 }}>{m.key}</span>
+                      <span style={{ fontSize: 13, flex: 1, minWidth: 0 }}>{m.label}</span>
+                      <span className="muted" style={{ fontSize: 11 }}>
+                        {m.type === 'boolean' ? 'Achievement (bool)' : 'Text'}
+                      </span>
+                      <button
+                        className="icon-btn"
+                        aria-label={`Remove ${m.label}`}
+                        onClick={() => {
+                          const next = editMisc.filter((_, idx) => idx !== i);
+                          setEditMisc(next);
+                          syncEditJsonPatch({ misc: next });
+                        }}
+                      >
+                        <MaterialIcon name="close" size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                <input
+                  className="input"
+                  style={{ maxWidth: 88, fontSize: 12 }}
+                  placeholder="Key (FC)"
+                  aria-label="Misc field key"
+                  value={newMiscKey}
+                  onChange={(e) => setNewMiscKey(e.target.value)}
+                />
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 110, fontSize: 12 }}
+                  placeholder="Label (Full Combo)"
+                  aria-label="Misc field label"
+                  value={newMiscLabel}
+                  onChange={(e) => setNewMiscLabel(e.target.value)}
+                />
+                <select
+                  className="input"
+                  style={{ maxWidth: 118, fontSize: 12 }}
+                  aria-label="Misc field type"
+                  value={newMiscType}
+                  onChange={(e) => setNewMiscType(e.target.value === 'string' ? 'string' : 'boolean')}
+                >
+                  <option value="boolean">Achievement</option>
+                  <option value="string">Text</option>
+                </select>
+                <button
+                  className="btn"
+                  style={{ padding: '6px 10px' }}
+                  onClick={() => {
+                    const k = newMiscKey.trim();
+                    const lbl = newMiscLabel.trim();
+                    if (!k || !lbl) {
+                      setEditErr('Enter both a key and label for the achievement/misc field.');
+                      return;
+                    }
+                    if (editMisc.some((m) => m.key.toLowerCase() === k.toLowerCase())) {
+                      setEditErr(`Field key "${k}" already exists.`);
+                      return;
+                    }
+                    const next = [...editMisc, { key: k, label: lbl, type: newMiscType }];
+                    setEditMisc(next);
+                    syncEditJsonPatch({ misc: next });
+                    setNewMiscKey('');
+                    setNewMiscLabel('');
+                    setEditErr('');
+                  }}
+                >
+                  Add
+                </button>
+              </div>
+            </div>
             <details className="help" style={{ marginBottom: 12 }}>
               <summary>Edit raw JSON</summary>
               <textarea

@@ -461,9 +461,9 @@ export default function DataPage() {
             <SummaryCard title="Game trends" icon="auto_graph" subtitle="normalized by game">
               <MetricGraph
                 series={gameSeries}
-                label="Accuracy & score over time"
+                label="Accuracy & combo over time"
                 defaultNormalized={gameSeries.length > 1}
-                hideCombo
+                hideScore
               />
             </SummaryCard>
           )}

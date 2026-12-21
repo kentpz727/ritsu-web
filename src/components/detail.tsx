@@ -377,7 +377,7 @@ export function MetricGraph({
   label,
   fixedMetric,
   defaultNormalized = false,
-  hideCombo = false,
+  hideScore = false,
 }: {
   series: MetricSeries[];
   label: string;
@@ -385,8 +385,8 @@ export function MetricGraph({
   fixedMetric?: GraphMetric;
   /** Start with per-series 0–100% normalization when multiple series exist. */
   defaultNormalized?: boolean;
-  /** Hide the Combo toggle (e.g. when comparing across different games). */
-  hideCombo?: boolean;
+  /** Hide the Score toggle (e.g. when comparing across different games). */
+  hideScore?: boolean;
 }) {
   const [metric, setMetric] = useState<GraphMetric>('accuracy');
   const active = fixedMetric ?? metric;
@@ -613,14 +613,16 @@ export function MetricGraph({
           >
             Accuracy
           </button>
-          <button
-            className="more-link"
-            aria-pressed={metric === 'score'}
-            onClick={() => { setMetric('score'); setSelected(null); }}
-          >
-            Score
-          </button>
-          {!hideCombo && hasComboData && (
+          {!hideScore && (
+            <button
+              className="more-link"
+              aria-pressed={metric === 'score'}
+              onClick={() => { setMetric('score'); setSelected(null); }}
+            >
+              Score
+            </button>
+          )}
+          {hasComboData && (
             <button
               className="more-link"
               aria-pressed={metric === 'combo'}

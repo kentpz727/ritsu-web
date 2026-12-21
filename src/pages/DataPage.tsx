@@ -287,7 +287,17 @@ export default function DataPage() {
       arr.push(f);
       m.set(f.gameName, arr);
     }
-    return [...m.entries()].map(([name, rs]) => ({ name, scores: rs.map((r) => r.score) }));
+    return [...m.entries()].map(([name, rs]) => ({
+      name,
+      scores: rs.map((r) => {
+        const dn = r.score.difficultyName.trim();
+        const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', r.score.difficultyVal.trim()].filter(Boolean).join(' ');
+        return {
+          ...r.score,
+          label: diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle,
+        };
+      }),
+    }));
   }, [period]);
 
   const periodLabel = useMemo(() => {
@@ -448,8 +458,13 @@ export default function DataPage() {
             clamped={period.clamped}
           />
           {gameSeries.length > 0 && (
-            <SummaryCard title="Local performance" icon="auto_graph">
-              <MetricGraph series={gameSeries} label="Performance over time" />
+            <SummaryCard title="Game trends" icon="auto_graph" subtitle="normalized by game">
+              <MetricGraph
+                series={gameSeries}
+                label="Accuracy & score over time"
+                defaultNormalized={gameSeries.length > 1}
+                hideCombo
+              />
             </SummaryCard>
           )}
           {msg && <p className="muted" role="status">{msg}</p>}

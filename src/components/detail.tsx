@@ -357,7 +357,7 @@ export function BarChart({ values, labels, caption = 'Weeks' }: { values: number
  */
 export interface MetricSeries {
   name: string;
-  scores: Array<{ accuracy: number; totalScore: number; maxCombo?: number; playTimestamp: number }>;
+  scores: Array<{ accuracy: number; totalScore: number; maxCombo?: number; playTimestamp: number; label?: string }>;
 }
 
 const SERIES_COLORS = [
@@ -369,24 +369,32 @@ type GraphMetric = 'accuracy' | 'score' | 'combo';
 
 interface ExtendedPoint extends GraphPoint {
   maxCombo: number;
+  label?: string;
 }
 
 export function MetricGraph({
   series,
   label,
   fixedMetric,
+  defaultNormalized = false,
+  hideCombo = false,
 }: {
   series: MetricSeries[];
   label: string;
   /** Lock to one metric (separate graphs); omit for the Accuracy/Score/Combo toggle. */
   fixedMetric?: GraphMetric;
+  /** Start with per-series 0–100% normalization when multiple series exist. */
+  defaultNormalized?: boolean;
+  /** Hide the Combo toggle (e.g. when comparing across different games). */
+  hideCombo?: boolean;
 }) {
   const [metric, setMetric] = useState<GraphMetric>('accuracy');
   const active = fixedMetric ?? metric;
-  const [normalized, setNormalized] = useState(false);
+  const [normalized, setNormalized] = useState(defaultNormalized);
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<{
     seriesName: string;
+    pointLabel?: string;
     color: string;
     ts: number;
     rawVal: number;
@@ -413,7 +421,11 @@ export function MetricGraph({
           .map((p): ExtendedPoint | null => {
             const base = toGraphPoint(p);
             if (!base) return null;
-            return { ...base, maxCombo: typeof p.maxCombo === 'number' && Number.isFinite(p.maxCombo) ? p.maxCombo : 0 };
+            return {
+              ...base,
+              maxCombo: typeof p.maxCombo === 'number' && Number.isFinite(p.maxCombo) ? p.maxCombo : 0,
+              label: p.label,
+            };
           })
           .filter((p): p is ExtendedPoint => p !== null)
           .sort((a, b) => a.playTimestamp - b.playTimestamp),
@@ -541,7 +553,7 @@ export function MetricGraph({
                       setSelected(
                         isSel
                           ? null
-                          : { seriesName: s.name, color: s.color, ts: p.playTimestamp, rawVal, normVal },
+                          : { seriesName: s.name, pointLabel: p.label, color: s.color, ts: p.playTimestamp, rawVal, normVal },
                       )
                     }
                   >
@@ -549,7 +561,7 @@ export function MetricGraph({
                       <circle cx={x(si, pi)} cy={y(normVal)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
                     )}
                     <circle cx={x(si, pi)} cy={y(normVal)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
-                      <title>{`${s.name} · ${fmtDate(p.playTimestamp)}: ${fmtRaw(rawVal)}`}</title>
+                      <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.playTimestamp)}: ${fmtRaw(rawVal)}`}</title>
                     </circle>
                   </g>
                 );
@@ -608,7 +620,7 @@ export function MetricGraph({
           >
             Score
           </button>
-          {hasComboData && (
+          {!hideCombo && hasComboData && (
             <button
               className="more-link"
               aria-pressed={metric === 'combo'}
@@ -666,6 +678,7 @@ export function MetricGraph({
     <div className="row" style={{ marginTop: 6, gap: 8, fontSize: 12 }}>
       <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 99, background: selected.color }} />
       <strong>{selected.seriesName}</strong>
+      {selected.pointLabel && <span>{selected.pointLabel}</span>}
       <span>{fmtRaw(selected.rawVal)}{normalized ? ` (${Math.round(selected.normVal)}%)` : ''}</span>
       <span className="muted">{formatFull(selected.ts)}</span>
       <button

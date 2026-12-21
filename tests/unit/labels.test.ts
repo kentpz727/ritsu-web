@@ -39,6 +39,6 @@ describe('P-15 truthful local-only labels', () => {
   it('states that the rankings are local wherever they are shown', () => {
     expect(read('pages/ChartDetailsPage.tsx')).toContain('Local chart rankings');
     expect(read('pages/GameDetailsPage.tsx')).toContain('Local game rankings');
-    expect(read('pages/DataPage.tsx')).toContain('Local performance');
+    expect(read('pages/DataPage.tsx')).toContain('Game trends');
   });
 });

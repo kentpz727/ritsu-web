@@ -249,7 +249,7 @@ export default function OptionsPage() {
                   })
                 }
               >
-                <MaterialIcon name="download" size={16} />
+                <MaterialIcon name="upload" size={16} />
                 <span>Export JSON</span>
               </button>
               <button
@@ -262,11 +262,11 @@ export default function OptionsPage() {
                   })
                 }
               >
-                <MaterialIcon name="download" size={16} />
+                <MaterialIcon name="upload" size={16} />
                 <span>Export CSV</span>
               </button>
               <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>
-                <MaterialIcon name="upload" size={16} />
+                <MaterialIcon name="download" size={16} />
                 <span>Import JSON</span>
               </FileButton>
               <button
@@ -289,11 +289,11 @@ export default function OptionsPage() {
             </p>
             <div className="row">
               <button className="btn" disabled={busy} onClick={() => void onExportConfigs()}>
-                <MaterialIcon name="download" size={16} />
+                <MaterialIcon name="upload" size={16} />
                 <span>Export configs</span>
               </button>
               <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportConfigsFile(e.target.files[0])}>
-                <MaterialIcon name="upload" size={16} />
+                <MaterialIcon name="download" size={16} />
                 <span>Import config JSON</span>
               </FileButton>
               <Link className="btn" to="/configs">

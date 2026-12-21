@@ -230,7 +230,7 @@ export default function ConfigsPage() {
             <span>Add config</span>
           </button>
           <FileButton accept=".json" onChange={(e) => e.target.files?.[0]?.text().then(importJson)}>
-            <MaterialIcon name="upload" size={16} />
+            <MaterialIcon name="download" size={16} />
             <span>Import JSON</span>
           </FileButton>
         </div>
@@ -265,7 +265,7 @@ export default function ConfigsPage() {
             <button className="btn" onClick={() => {
               downloadFile(`${c.gameName}.json`, c.configData);
             }}>
-              <MaterialIcon name="download" size={16} />
+              <MaterialIcon name="upload" size={16} />
               <span>Export</span>
             </button>
             <button className="btn danger" onClick={() => askDelete(c)}>

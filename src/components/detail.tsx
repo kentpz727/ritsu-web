@@ -598,7 +598,7 @@ export function MetricGraph({
           const path = s.points.map((p) => `${curX(p.playTimestamp)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
-              {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={2} />}
+              {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={1.5} />}
               {s.points.map((p, pi) => {
                 const rawVal = rawMetricOf(p);
                 const normVal = plotVal(s.name, p);
@@ -616,10 +616,11 @@ export function MetricGraph({
                       )
                     }
                   >
+                    <circle cx={cx} cy={y(normVal)} r={8} fill="transparent" />
                     {isSel && (
-                      <circle cx={cx} cy={y(normVal)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
+                      <circle cx={cx} cy={y(normVal)} r={6.5} fill="none" stroke={s.color} strokeWidth={1.5} opacity={0.7} />
                     )}
-                    <circle cx={cx} cy={y(normVal)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
+                    <circle cx={cx} cy={y(normVal)} r={isSel ? 4 : 2.8} fill={s.color} stroke="var(--bg)" strokeWidth={0.8}>
                       <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.playTimestamp)}: ${fmtRaw(rawVal)}`}</title>
                     </circle>
                   </g>
@@ -633,7 +634,7 @@ export function MetricGraph({
           return (
             <g key={s.name}>
               {s.points.length > 1 && (
-                <polyline points={path} fill="none" stroke={s.color} strokeWidth={2} strokeDasharray="6 4" />
+                <polyline points={path} fill="none" stroke={s.color} strokeWidth={1.5} strokeDasharray="5 4" />
               )}
             </g>
           );
@@ -984,7 +985,7 @@ export function BreakdownGraph({
           const path = s.points.map((p) => `${curX(p.ts)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
-              {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={2} />}
+              {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={1.5} />}
               {s.points.map((p, pi) => {
                 const pv = plotVal(s.name, p);
                 const cx = curX(p.ts);
@@ -1001,10 +1002,11 @@ export function BreakdownGraph({
                       )
                     }
                   >
+                    <circle cx={cx} cy={y(pv)} r={8} fill="transparent" />
                     {isSel && (
-                      <circle cx={cx} cy={y(pv)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
+                      <circle cx={cx} cy={y(pv)} r={6.5} fill="none" stroke={s.color} strokeWidth={1.5} opacity={0.7} />
                     )}
-                    <circle cx={cx} cy={y(pv)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
+                    <circle cx={cx} cy={y(pv)} r={isSel ? 4 : 2.8} fill={s.color} stroke="var(--bg)" strokeWidth={0.8}>
                       <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.ts)}: ${fmtRaw(p.raw)}${normalized ? ` (${pv.toFixed(1)}%)` : ''}`}</title>
                     </circle>
                   </g>

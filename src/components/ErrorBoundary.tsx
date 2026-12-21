@@ -38,20 +38,17 @@ class PageErrorBoundary extends Component<BoundaryProps, BoundaryState> {
     return (
       <div className="card oopsie-state" role="alert">
         <img className="oopsie-img" src="/oopsie.png" alt="" />
-        <h1 className="oopsie-title">Couldn’t load this page</h1>
-        <p className="oopsie-msg muted">
+        <h1>Couldn’t load this page</h1>
+        <p className="muted">
           {this.props.route}: {this.state.error.message}
         </p>
-        <div className="row oopsie-actions">
+        <div className="row">
           <button className="btn primary" onClick={this.reset}>
             Try again
           </button>
           <Link className="btn" to="/" onClick={this.reset}>
             Back to scores
           </Link>
-          <button className="btn" onClick={() => location.reload()}>
-            Reload app
-          </button>
         </div>
       </div>
     );

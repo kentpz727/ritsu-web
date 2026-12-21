@@ -11,12 +11,12 @@ export interface PastedBatch {
 export function filesFromClipboard(data: DataTransfer | null): File[] {
   if (!data) return [];
   const found: File[] = [];
-  const files = (data.files ? Array.prototype.slice.call(data.files) : []) as File[];
+  const files = data.files ? Array.from(data.files) : [];
   for (const f of files) {
     if (f.type.startsWith('image/')) found.push(f);
   }
   if (found.length > 0) return found;
-  const items = (data.items ? Array.prototype.slice.call(data.items) : []) as DataTransferItem[];
+  const items = data.items ? Array.from(data.items) : [];
   for (const item of items) {
     if (item.kind === 'file' && item.type.startsWith('image/')) {
       const f = item.getAsFile();

@@ -11,11 +11,11 @@ export function describeError(error: unknown): ErrorDescription {
     return { name: error.name, message: error.message, stack: error.stack };
   }
   if (typeof error === 'object' && error !== null) {
-    const record = error as { name?: unknown; message?: unknown; stack?: unknown };
+    const r = error as { name?: unknown; message?: unknown; stack?: unknown };
     return {
-      name: typeof record.name === 'string' ? record.name : 'Error',
-      message: typeof record.message === 'string' ? record.message : String(error),
-      stack: typeof record.stack === 'string' ? record.stack : undefined,
+      name: typeof r.name === 'string' ? r.name : 'Error',
+      message: typeof r.message === 'string' ? r.message : String(error),
+      stack: typeof r.stack === 'string' ? r.stack : undefined,
     };
   }
   return { name: 'Error', message: String(error) };

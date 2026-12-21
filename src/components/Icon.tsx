@@ -13,6 +13,7 @@ export type MaterialIconName =
   | 'emoji_events'
   | 'filter_list'
   | 'games'
+  | 'help'
   | 'library_music'
   | 'music_note'
   | 'photo_library'

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { FileButton } from '../components/FileButton.tsx';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { SummaryCard } from '../components/SummaryCards.tsx';
@@ -127,6 +128,16 @@ export default function OptionsPage() {
             )}
           </div>
           {msg && <p className="muted" role="status" style={{ marginBottom: 0 }}>{msg}</p>}
+        </SummaryCard>
+
+        <SummaryCard title="Developer Tools" icon="bug_report">
+          <p className="muted" style={{ marginTop: 0 }}>
+            Inspect local IndexedDB tables, seed test entries, or benchmark OCR engines.
+          </p>
+          <Link className="btn" to="/debug">
+            <MaterialIcon name="bug_report" />
+            <span>Open Debug tools</span>
+          </Link>
         </SummaryCard>
     </div>
   );

@@ -36,7 +36,7 @@ function IconView({
         alt={label}
         width={size}
         height={size}
-        style={{ width: size, height: size, borderRadius: 8, border: '1px solid #E6F3F4', objectFit: 'cover', flex: 'none' }}
+        style={{ width: size, height: size, borderRadius: 8, border: '1px solid var(--line)', objectFit: 'cover', flex: 'none' }}
       />
     );
   }

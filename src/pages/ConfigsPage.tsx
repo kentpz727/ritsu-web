@@ -14,7 +14,6 @@ export default function ConfigsPage() {
   const configs = useLiveQuery(() => listConfigs(), []);
   const deletedConfigs = useLiveQuery(() => listDeletedConfigs(), []);
   const [msg, setMsg] = useState('');
-  const [draft, setDraft] = useState('{\n  "gameName": "New Game",\n  "configVersion": 1,\n  "judgments": []\n}');
   const [showAdd, setShowAdd] = useState(false);
   const [newName, setNewName] = useState('');
   const [newVersion, setNewVersion] = useState('1');
@@ -27,6 +26,7 @@ export default function ConfigsPage() {
   const [editVersion, setEditVersion] = useState('1');
   const [editUseRankOcr, setEditUseRankOcr] = useState(true);
   const [editUseAccuracyOcr, setEditUseAccuracyOcr] = useState(false);
+  const [editJson, setEditJson] = useState('');
   const [editIcon, setEditIcon] = useState<Blob | null>(null);
   const [editErr, setEditErr] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<GameConfigRow | null>(null);
@@ -106,9 +106,35 @@ export default function ConfigsPage() {
       const parsed = parseGameConfig(c.configData);
       setEditUseRankOcr(parsed.useRankOcr ?? true);
       setEditUseAccuracyOcr(parsed.useAccuracyOcr ?? false);
+      setEditJson(JSON.stringify(JSON.parse(c.configData), null, 2));
     } catch {
       setEditUseRankOcr(true);
       setEditUseAccuracyOcr(false);
+      setEditJson(c.configData);
+    }
+  }
+
+  function syncEditJsonPatch(patch: Record<string, unknown>) {
+    try {
+      const base = JSON.parse(editJson) as Record<string, unknown>;
+      setEditJson(JSON.stringify({ ...base, ...patch }, null, 2));
+    } catch {
+      // Leave invalid user JSON untouched until fixed.
+    }
+  }
+
+  function onEditJsonChange(text: string) {
+    setEditJson(text);
+    try {
+      const obj = JSON.parse(text) as Record<string, unknown>;
+      if (typeof obj.gameName === 'string') setEditName(obj.gameName);
+      if (typeof obj.configVersion === 'number' && Number.isFinite(obj.configVersion)) {
+        setEditVersion(String(obj.configVersion));
+      }
+      if (typeof obj.useRankOcr === 'boolean') setEditUseRankOcr(obj.useRankOcr);
+      if (typeof obj.useAccuracyOcr === 'boolean') setEditUseAccuracyOcr(obj.useAccuracyOcr);
+    } catch {
+      // Allow intermediate invalid JSON while typing.
     }
   }
 
@@ -130,9 +156,9 @@ export default function ConfigsPage() {
     }
     let parsed: Record<string, unknown>;
     try {
-      parsed = JSON.parse(editTarget.configData) as Record<string, unknown>;
-    } catch {
-      setEditErr('Existing config JSON could not be parsed.');
+      parsed = JSON.parse(editJson) as Record<string, unknown>;
+    } catch (e) {
+      setEditErr(`Invalid JSON: ${errorMessage(e)}`);
       return;
     }
     const updated = {
@@ -172,7 +198,20 @@ export default function ConfigsPage() {
 
   return (
     <div style={{ maxWidth: 720 }}>
-      <h1 className="page-title">Game configs</h1>
+      <div className="row score-heading" style={{ marginBottom: 16 }}>
+        <h1 className="page-title">Game configs</h1>
+        <div className="row">
+          <button className="btn primary" onClick={() => { setAddErr(''); setShowAdd(true); }}>
+            <MaterialIcon name="add" size={16} />
+            <span>Add config</span>
+          </button>
+          <FileButton accept=".json" onChange={(e) => e.target.files?.[0]?.text().then(importJson)}>
+            <MaterialIcon name="upload" size={16} />
+            <span>Import JSON</span>
+          </FileButton>
+        </div>
+      </div>
+      {msg && <p className="muted" role="status" style={{ whiteSpace: 'pre-line' }}>{msg}</p>}
       {lastDeleted && (
         <p className="muted">
           Deleted {lastDeleted.name}; {lastDeleted.count} score{lastDeleted.count === 1 ? '' : 's'} unlinked.{' '}
@@ -181,7 +220,7 @@ export default function ConfigsPage() {
       )}
       {(configs ?? []).length === 0 && (
         <div className="card">
-          <OopsieState compact message="No game configs yet. Add or import one below." />
+          <OopsieState compact message="No game configs yet. Add or import one above." />
         </div>
       )}
       {(configs ?? []).map((c) => (
@@ -228,25 +267,6 @@ export default function ConfigsPage() {
           ))}
         </div>
       )}
-      <div className="card">
-        <h2>Add a game</h2>
-        <div className="row">
-          <button className="btn primary" onClick={() => { setAddErr(''); setShowAdd(true); }}>
-            <MaterialIcon name="add" size={16} />
-            <span>Add config</span>
-          </button>
-          <FileButton accept=".json" onChange={(e) => e.target.files?.[0]?.text().then(importJson)}>
-            <MaterialIcon name="upload" size={16} />
-            <span>Import JSON</span>
-          </FileButton>
-          <button className="btn" onClick={() => importJson(draft)}>
-            <MaterialIcon name="save" size={16} />
-            <span>Save draft</span>
-          </button>
-        </div>
-        <textarea className="input" rows={8} value={draft} onChange={(e) => setDraft(e.target.value)} style={{ marginTop: 12, fontFamily: 'monospace' }} aria-label="Config JSON" />
-        {msg && <p className="muted" style={{ whiteSpace: 'pre-line' }}>{msg}</p>}
-      </div>
       {deleteTarget && (
         <div
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.52)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
@@ -346,12 +366,12 @@ export default function ConfigsPage() {
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.52)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
           onClick={() => setEditTarget(null)}
         >
-          <div
+            <div
             className="card"
             role="dialog"
             aria-modal="true"
             aria-label="Edit game config"
-            style={{ maxWidth: 460, width: '100%', background: 'var(--bg)', marginBottom: 0 }}
+            style={{ maxWidth: 500, width: '100%', maxHeight: '90vh', overflowY: 'auto', background: 'var(--bg)', marginBottom: 0 }}
             onClick={(e) => e.stopPropagation()}
           >
             <h2>Edit {editTarget.gameName}</h2>
@@ -398,7 +418,10 @@ export default function ConfigsPage() {
                 className="input"
                 value={editName}
                 autoFocus
-                onChange={(e) => setEditName(e.target.value)}
+                onChange={(e) => {
+                  setEditName(e.target.value);
+                  syncEditJsonPatch({ gameName: e.target.value });
+                }}
                 onKeyDown={(e) => { if (e.key === 'Enter') void submitEdit(); }}
               />
             </label>
@@ -409,24 +432,53 @@ export default function ConfigsPage() {
                 min={1}
                 step={1}
                 value={editVersion}
-                onChange={(e) => setEditVersion(e.target.value)}
+                onChange={(e) => {
+                  setEditVersion(e.target.value);
+                  const n = Number.parseInt(e.target.value, 10);
+                  if (Number.isFinite(n) && n >= 1) syncEditJsonPatch({ configVersion: n });
+                }}
                 onKeyDown={(e) => { if (e.key === 'Enter') void submitEdit(); }}
               />
             </label>
             <label className="row" style={{ fontSize: 13, marginBottom: 8, gap: 8 }}>
-              <input type="checkbox" checked={editUseRankOcr} onChange={(e) => setEditUseRankOcr(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={editUseRankOcr}
+                onChange={(e) => {
+                  setEditUseRankOcr(e.target.checked);
+                  syncEditJsonPatch({ useRankOcr: e.target.checked });
+                }}
+              />
               <span>Use Rank OCR</span>
             </label>
             <p className="muted" style={{ margin: '0 0 10px', fontSize: 12 }}>
               Some games use stylized rank icons that standard OCR cannot read easily.
             </p>
             <label className="row" style={{ fontSize: 13, marginBottom: 8, gap: 8 }}>
-              <input type="checkbox" checked={editUseAccuracyOcr} onChange={(e) => setEditUseAccuracyOcr(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={editUseAccuracyOcr}
+                onChange={(e) => {
+                  setEditUseAccuracyOcr(e.target.checked);
+                  syncEditJsonPatch({ useAccuracyOcr: e.target.checked });
+                }}
+              />
               <span>Use Accuracy OCR</span>
             </label>
             <p className="muted" style={{ margin: '0 0 12px', fontSize: 12 }}>
               Disable this if the game doesn’t show accuracy percentage. Ritsu will calculate it from judge counts instead.
             </p>
+            <details className="help" style={{ marginBottom: 12 }}>
+              <summary>Edit raw JSON</summary>
+              <textarea
+                className="input"
+                rows={8}
+                value={editJson}
+                onChange={(e) => onEditJsonChange(e.target.value)}
+                style={{ marginTop: 8, fontFamily: 'monospace', fontSize: 12 }}
+                aria-label="Config JSON"
+              />
+            </details>
             {editErr && <p style={{ color: '#ff9d9d', fontSize: 12 }}>{editErr}</p>}
             <div className="row">
               <button className="btn primary" onClick={() => void submitEdit()}>

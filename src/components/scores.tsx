@@ -3,7 +3,15 @@ import { useScoreSnapshot } from '../lib/db/scoreCache.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
 import { timeAgo, formatPlayTime } from '../lib/calc/dates.ts';
 import { GameIcon } from './gameIcon.tsx';
-import { hasSlot, isAccuracyEnabled, isRankEnabled, type GameConfigData } from '../lib/config/types.ts';
+import {
+  getAchievementLabels,
+  hasSlot,
+  isAccuracyEnabled,
+  isRankEnabled,
+  isSentinelDiffName,
+  isSentinelLevel,
+  type GameConfigData,
+} from '../lib/config/types.ts';
 
 export function useFullScores(): FullScore[] | undefined {
   return useScoreSnapshot()?.scores;
@@ -32,20 +40,14 @@ export function ScoreListItem({
   const showCombo = hasSlot(config, 'comboRect');
   const showDiffName = hasSlot(config, 'difficultyNameRect');
   const showLevel = hasSlot(config, 'difficultyValRect');
+  const hasDiffName = showDiffName && !isSentinelDiffName(s.difficultyName);
   const diffName = s.difficultyName.trim();
-  const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
+  const hasDiffVal = showLevel && !isSentinelLevel(s.difficultyVal);
   const diffVal = s.difficultyVal.trim();
-  const hasDiffVal = showLevel && diffVal !== '' && diffVal !== '0' && diffVal !== '0.0';
-  const boolMisc = new Map(
-    (config?.misc ?? []).filter((m) => m.type === 'boolean').map((m) => [m.key, m.shortLabel || m.label]),
-  );
-  const achievements = item.details
-    .filter((d) => boolMisc.has(d.key) && d.value.trim().toLowerCase() === 'true')
-    .map((d) => boolMisc.get(d.key)!);
+  const achievements = getAchievementLabels(config, item.details, true);
   const segments = [
     hasDiffName ? `[${diffName}]` : null,
     hasDiffVal ? diffVal : null,
-    showRank && s.playRank ? s.playRank : null,
     showScore ? s.totalScore.toLocaleString() : null,
     showAccuracy ? `${s.accuracy.toFixed(2)}%` : null,
     showCombo ? `${s.maxCombo}x` : null,
@@ -53,11 +55,12 @@ export function ScoreListItem({
   return (
     <button className={`score-card${selected ? ' selected' : ''}`} aria-pressed={selected} onClick={onSelect}>
       <GameIcon configId={item.score.configId} label={s.songTitle} />
-      <span>
+      <span style={{ flex: 1, minWidth: 0 }}>
         <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="t1">{s.songTitle}</span>
+          {showRank && s.playRank && <span className="rank-pill">{s.playRank}</span>}
           {achievements.map((a) => (
-            <span key={a} className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{a}</span>
+            <span key={a} className="ach-pill">{a}</span>
           ))}
         </div>
         <div className="t2">{item.gameName}</div>

@@ -106,7 +106,7 @@ export interface VisibleDetail {
   key: string;
   value: string;
   label: string;
-  /** Ready-to-render value: boolean misc is Yes/No, an unrecorded boolean is '—'. */
+  /** Ready-to-render value: boolean fields are Yes/No, an unrecorded boolean is '—'. */
   display: string;
   detailId?: number;
 }
@@ -115,6 +115,69 @@ export interface VisibleDetails {
   judgments: VisibleDetail[];
   metrics: VisibleDetail[];
   misc: VisibleDetail[];
+}
+
+/** True when a difficulty level string is empty or a placeholder ('0', '0.0'). */
+export function isSentinelLevel(val: string | null | undefined): boolean {
+  const t = (val ?? '').trim();
+  return t === '' || t === '0' || t === '0.0';
+}
+
+/** True when a difficulty name string is empty or the 'Unknown' placeholder. */
+export function isSentinelDiffName(val: string | null | undefined): boolean {
+  const t = (val ?? '').trim();
+  return t === '' || t.toLowerCase() === 'unknown';
+}
+
+/** Set of keys configured as `type: 'boolean'` across judgments, metrics, and misc. */
+export function booleanFieldKeys(cfg: GameConfigData | null | undefined): Set<string> {
+  const keys = new Set<string>();
+  if (!cfg) return keys;
+  for (const { field } of allFieldsWithCategory(cfg)) {
+    if (field.type === 'boolean') keys.add(field.key);
+  }
+  return keys;
+}
+
+/**
+ * Collect labels (or short abbreviations when `short` is true) for every
+ * `type: 'boolean'` field across judgments, metrics, and misc whose stored
+ * detail value is `'true'`. Matches Android's `getAllFieldsWithCategory` scan.
+ */
+export function getAchievementLabels(
+  cfg: GameConfigData | null | undefined,
+  details: Array<{ key: string; value: string; category: string }>,
+  short = true,
+): string[] {
+  if (!cfg) return [];
+  const byKey = new Map<string, string>();
+  for (const { field } of allFieldsWithCategory(cfg)) {
+    if (field.type === 'boolean') {
+      byKey.set(field.key, short ? (field.shortLabel || field.label) : field.label);
+    }
+  }
+  if (byKey.size === 0) return [];
+  const out: string[] = [];
+  for (const d of details) {
+    const lbl = byKey.get(d.key);
+    if (lbl && d.value.trim().toLowerCase() === 'true') out.push(lbl);
+  }
+  return out;
+}
+
+/** Sum numeric judgment values for a score (used for `% of totalNotes` normalization). */
+export function totalNotesForScore(
+  cfg: GameConfigData | null | undefined,
+  details: Array<{ key: string; value: string; category: string }>,
+): number {
+  const jKeys = new Set((cfg?.judgments ?? []).filter((f) => f.type !== 'boolean' && f.type !== 'text').map((f) => f.key));
+  let total = 0;
+  for (const d of details) {
+    if (jKeys.size > 0 ? !jKeys.has(d.key) : d.category !== 'Judgment') continue;
+    const n = Number(d.value);
+    if (Number.isFinite(n) && n > 0) total += n;
+  }
+  return total;
 }
 
 /**
@@ -142,8 +205,12 @@ export function filterDetailsByConfig(
   const out: VisibleDetails = { judgments: [], metrics: [], misc: [] };
   const byKey = new Map<string, { label: string; category: ConfigCategory; boolean: boolean }>();
   if (cfg) {
-    for (const f of cfg.judgments ?? []) byKey.set(f.key, { label: f.label, category: 'Judgment', boolean: false });
-    for (const f of cfg.metrics ?? []) byKey.set(f.key, { label: f.label, category: 'Metric', boolean: false });
+    for (const f of cfg.judgments ?? []) {
+      byKey.set(f.key, { label: f.label, category: 'Judgment', boolean: f.type === 'boolean' });
+    }
+    for (const f of cfg.metrics ?? []) {
+      byKey.set(f.key, { label: f.label, category: 'Metric', boolean: f.type === 'boolean' });
+    }
     for (const f of cfg.misc ?? []) {
       byKey.set(f.key, { label: f.label, category: 'Misc', boolean: f.type === 'boolean' });
     }

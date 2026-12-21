@@ -5,7 +5,15 @@ import { GameIcon } from './gameIcon.tsx';
 import { BarChart } from './detail.tsx';
 import { OopsieState } from './OopsieState.tsx';
 import { chartPath } from '../lib/chartRoute.ts';
-import { hasSlot, isAccuracyEnabled, isRankEnabled, type GameConfigData } from '../lib/config/types.ts';
+import {
+  getAchievementLabels,
+  hasSlot,
+  isAccuracyEnabled,
+  isRankEnabled,
+  isSentinelDiffName,
+  isSentinelLevel,
+  type GameConfigData,
+} from '../lib/config/types.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
 
 interface SummaryCardProps {
@@ -93,7 +101,7 @@ export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limi
             {g.achievements && Object.keys(g.achievements).length > 0 && (
               <div className="row" style={{ gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
                 {Object.entries(g.achievements).map(([k, v]) => (
-                  <span key={k} className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>
+                  <span key={k} className="ach-pill">
                     {v} {k}
                   </span>
                 ))}
@@ -178,15 +186,8 @@ export function TopScoresCard({
   const [expanded, setExpanded] = useState(false);
   const [achFilter, setAchFilter] = useState<string>('ALL');
 
-  const getAchievements = (f: FullScore): string[] => {
-    const cfg = configMap?.get(f.score.configId);
-    const miscFields = (cfg?.misc ?? []).filter((m) => m.type === 'boolean');
-    if (miscFields.length === 0) return [];
-    const byKey = new Map(miscFields.map((m) => [m.key, m.shortLabel || m.label]));
-    return f.details
-      .filter((d) => byKey.has(d.key) && d.value.trim().toLowerCase() === 'true')
-      .map((d) => byKey.get(d.key)!);
-  };
+  const getAchievements = (f: FullScore): string[] =>
+    getAchievementLabels(configMap?.get(f.score.configId), f.details, true);
 
   const achOptions = [...new Set(scores.flatMap((f) => getAchievements(f)))];
   const activeAch = achFilter !== 'ALL' && achOptions.includes(achFilter) ? achFilter : 'ALL';
@@ -249,31 +250,31 @@ export function TopScoresCard({
         const showAccuracy = isAccuracyEnabled(cfg);
         const showDiffName = hasSlot(cfg, 'difficultyNameRect');
         const showLevel = hasSlot(cfg, 'difficultyValRect');
+        const hasDiffName = showDiffName && !isSentinelDiffName(f.score.difficultyName);
         const diffName = f.score.difficultyName.trim();
-        const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
+        const hasDiffVal = showLevel && !isSentinelLevel(f.score.difficultyVal);
         const diffVal = f.score.difficultyVal.trim();
-        const hasDiffVal = showLevel && diffVal !== '';
         const achs = getAchievements(f);
         const sub = [
           hasDiffName && hasDiffVal ? diffVal : null,
-          sortMode === 'COMBO' ? `${f.score.maxCombo}x Combo` : null,
+          sortMode === 'COMBO' ? `${f.score.maxCombo}x Max Combo` : null,
           showAccuracy ? `${f.score.accuracy.toFixed(2)}% Accuracy` : null,
-          showRank && f.score.playRank ? `${f.score.playRank} Rank` : null,
-        ].filter(Boolean).join(', ');
+        ].filter(Boolean).join(' · ');
         return (
           <Link className="board-row board-row-link" key={f.score.id} to={chartPath(f.score)}>
             <strong style={{ minWidth: 24, textAlign: 'right' }}>#{i + 1}</strong>
             <GameIcon configId={f.score.configId} label={f.gameName} size={44} />
             <span style={{ flex: 1, minWidth: 0 }}>
-              <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+              <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span className="mini">{f.score.songTitle}</span>
                 {hasDiffName ? (
                   <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{diffName}</span>
                 ) : hasDiffVal ? (
                   <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{diffVal}</span>
                 ) : null}
+                {showRank && f.score.playRank && <span className="rank-pill">{f.score.playRank}</span>}
                 {achs.map((a) => (
-                  <span key={a} className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{a}</span>
+                  <span key={a} className="ach-pill">{a}</span>
                 ))}
               </div>
               <div className="mini-sub">{f.gameName}</div>
@@ -291,8 +292,11 @@ export interface LocalRankingRow {
   key: string;
   primary: string;
   secondary: string;
+  rank?: string;
+  badges?: string[];
   trailing?: string;
   to?: string;
+  onClick?: () => void;
 }
 
 export function LocalRankingsCard({
@@ -312,19 +316,40 @@ export function LocalRankingsCard({
       {rows.map((r, i) => {
         const inner = (
           <>
-            <strong>#{i + 1}</strong>
-            <span>
-              <div className="mini">{r.primary}</div>
+            <strong style={{ minWidth: 24, textAlign: 'right' }}>#{i + 1}</strong>
+            {r.rank ? <span className="rank-pill">{r.rank}</span> : null}
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="mini">{r.primary}</span>
+                {r.badges?.map((b) => (
+                  <span key={b} className="ach-pill">{b}</span>
+                ))}
+              </div>
               <div className="mini-sub">{r.secondary}</div>
             </span>
-            {r.trailing ? <span className="mini-sub" style={{ marginLeft: 'auto' }}>{r.trailing}</span> : null}
+            {r.trailing ? <span className="mini-sub" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>{r.trailing}</span> : null}
           </>
         );
-        return r.to ? (
-          <Link className="board-row board-row-link" key={r.key} to={r.to}>
-            {inner}
-          </Link>
-        ) : (
+        if (r.to) {
+          return (
+            <Link className="board-row board-row-link" key={r.key} to={r.to}>
+              {inner}
+            </Link>
+          );
+        }
+        if (r.onClick) {
+          return (
+            <button
+              className="board-row board-row-link"
+              key={r.key}
+              style={{ width: '100%', textAlign: 'left', background: 'none', border: 0, cursor: 'pointer', color: 'inherit', font: 'inherit' }}
+              onClick={r.onClick}
+            >
+              {inner}
+            </button>
+          );
+        }
+        return (
           <div className="board-row" key={r.key}>
             {inner}
           </div>

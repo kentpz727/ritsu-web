@@ -141,6 +141,10 @@ export function useScoreForm(config: GameConfigData | null, initial?: ScoreFormI
       for (const f of config.judgments ?? []) {
         const v = (dyn[f.key] ?? '').trim();
         if (!v) continue;
+        if (f.type === 'boolean') {
+          details.push({ key: f.key, value: v === 'true' ? 'true' : 'false', category: 'Judgment' });
+          continue;
+        }
         if (f.type === 'text') {
           details.push({ key: f.key, value: v, category: 'Judgment' });
           continue;
@@ -151,6 +155,10 @@ export function useScoreForm(config: GameConfigData | null, initial?: ScoreFormI
       for (const f of config.metrics ?? []) {
         const v = (dyn[f.key] ?? '').trim();
         if (!v) continue;
+        if (f.type === 'boolean') {
+          details.push({ key: f.key, value: v === 'true' ? 'true' : 'false', category: 'Metric' });
+          continue;
+        }
         if (f.type === 'text') details.push({ key: f.key, value: v, category: 'Metric' });
         else {
           const cleaned = checkNumeric(f.key, f.label, v);

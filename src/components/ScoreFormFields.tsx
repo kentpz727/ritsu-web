@@ -116,19 +116,7 @@ export function ScoreFormFields({
         <>
           <h3 style={{ marginBottom: 4 }}>Game metrics — {config.gameName}</h3>
           <div className="row">
-            {[...(config.judgments ?? []), ...(config.metrics ?? [])].map((fld, i) => (
-              <label key={`${fld.key}-${i}`} style={{ fontSize: 12, minWidth: 130, flex: 1 }}>
-                {fld.label}
-                <input
-                  className="input"
-                  value={f.dyn[fld.key] ?? ''}
-                  onChange={(e) => f.setDyn({ ...f.dyn, [fld.key]: e.target.value })}
-                  placeholder={fld.type === 'number' ? '0' : 'text'}
-                />
-                {errors[`dyn:${fld.key}`] && <div style={errStyle}>{errors[`dyn:${fld.key}`]}</div>}
-              </label>
-            ))}
-            {(config.misc ?? []).map((fld, i) =>
+            {[...(config.judgments ?? []), ...(config.metrics ?? []), ...(config.misc ?? [])].map((fld, i) =>
               fld.type === 'boolean' ? (
                 <label key={`${fld.key}-${i}`} style={{ fontSize: 12 }}>
                   <input
@@ -148,6 +136,7 @@ export function ScoreFormFields({
                     className="input"
                     value={f.dyn[fld.key] ?? ''}
                     onChange={(e) => f.setDyn({ ...f.dyn, [fld.key]: e.target.value })}
+                    placeholder={fld.type === 'text' ? 'text' : '0'}
                   />
                   {errors[`dyn:${fld.key}`] && <div style={errStyle}>{errors[`dyn:${fld.key}`]}</div>}
                 </label>

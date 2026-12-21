@@ -4,7 +4,7 @@ import { MetricGraph } from '../components/detail.tsx';
 import { monthKey, monthLabel } from '../lib/calc/dates.ts';
 import { rankingValue } from '../lib/calc/scoring.ts';
 import { chartPath } from '../lib/chartRoute.ts';
-import { hasSlot, isAccuracyEnabled, isRankEnabled } from '../lib/config/types.ts';
+import { getAchievementLabels, hasSlot, isAccuracyEnabled, isRankEnabled } from '../lib/config/types.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
 import { renderSummaryPng, type SummaryExportMode } from '../lib/summaryExport.ts';
@@ -236,14 +236,8 @@ export default function DataPage() {
       const e = m.get(f.gameName) ?? { plays: 0, configId: f.score.configId, achievements: {} };
       e.plays++;
       const cfg = configMap?.get(f.score.configId);
-      const boolMisc = new Map(
-        (cfg?.misc ?? []).filter((x) => x.type === 'boolean').map((x) => [x.key, x.shortLabel || x.label]),
-      );
-      for (const d of f.details) {
-        const lbl = boolMisc.get(d.key);
-        if (lbl && d.value.trim().toLowerCase() === 'true') {
-          e.achievements[lbl] = (e.achievements[lbl] ?? 0) + 1;
-        }
+      for (const lbl of getAchievementLabels(cfg, f.details, true)) {
+        e.achievements[lbl] = (e.achievements[lbl] ?? 0) + 1;
       }
       m.set(f.gameName, e);
     }

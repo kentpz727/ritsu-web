@@ -3,10 +3,14 @@ import { deleteScore, type FullScore } from '../lib/db/dexie.ts';
 import { formatFull } from '../lib/calc/dates.ts';
 import { toGraphPoint, graphDomain, type GraphPoint } from '../lib/numbers.ts';
 import {
+  booleanFieldKeys,
   filterDetailsByConfig,
+  getAchievementLabels,
   hasSlot,
   isAccuracyEnabled,
   isRankEnabled,
+  isSentinelDiffName,
+  isSentinelLevel,
   type GameConfigData,
 } from '../lib/config/types.ts';
 import { EditScoreDialog } from './EditScore.tsx';
@@ -55,32 +59,34 @@ export function ScoreDetail({
   const showLevel = hasSlot(config, 'difficultyValRect');
   const showScore = hasSlot(config, 'scoreRect');
   const showCombo = hasSlot(config, 'comboRect');
+  const hasDiffName = showDiffName && !isSentinelDiffName(s.difficultyName);
   const diffName = s.difficultyName.trim();
-  const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
+  const hasDiffVal = showLevel && !isSentinelLevel(s.difficultyVal);
   const diffVal = s.difficultyVal.trim();
-  const hasDiffVal = showLevel && diffVal !== '' && diffVal !== '0' && diffVal !== '0.0';
   const showDiffRow = hasDiffName || hasDiffVal;
   const showScoreRow = showScore || showCombo;
-  const showJudgments = !config || (config.judgments?.length ?? 0) > 0;
-  const showMetrics = !config || (config.metrics?.length ?? 0) > 0;
-  const boolMiscKeys = new Set((config?.misc ?? []).filter((f) => f.type === 'boolean').map((f) => f.key));
-  const achievements = visible.misc.filter(
-    (m) => (boolMiscKeys.has(m.key) || m.display === 'Yes' || m.display === 'No') && m.value.trim().toLowerCase() === 'true',
+  const nonBoolJudgmentConfigs = (config?.judgments ?? []).filter((f) => f.type !== 'boolean');
+  const nonBoolMetricConfigs = (config?.metrics ?? []).filter((f) => f.type !== 'boolean');
+  const showJudgments = !config || nonBoolJudgmentConfigs.length > 0;
+  const showMetrics = !config || nonBoolMetricConfigs.length > 0;
+  const boolKeys = booleanFieldKeys(config);
+  const allVisible = [...visible.judgments, ...visible.metrics, ...visible.misc];
+  const nonBoolMetrics = visible.metrics.filter((m) => !boolKeys.has(m.key));
+  const nonBoolJudgments = visible.judgments.filter((j) => !boolKeys.has(j.key));
+  const achievements = allVisible.filter(
+    (m) => (boolKeys.has(m.key) || m.display === 'Yes' || m.display === 'No') && m.value.trim().toLowerCase() === 'true',
   );
   const otherMisc = visible.misc.filter(
-    (m) => !boolMiscKeys.has(m.key) && m.display !== 'Yes' && m.display !== 'No' && m.display !== '—' && m.display.trim() !== '',
+    (m) => !boolKeys.has(m.key) && m.display !== 'Yes' && m.display !== 'No' && m.display !== '—' && m.display.trim() !== '',
   );
-  const byJudgmentKey = new Map(visible.judgments.map((j) => [j.key, j]));
+  const byJudgmentKey = new Map(nonBoolJudgments.map((j) => [j.key, j]));
   const judgmentRows =
-    config?.judgments && config.judgments.length > 0
-      ? config.judgments.map((f) => {
+    nonBoolJudgmentConfigs.length > 0
+      ? nonBoolJudgmentConfigs.map((f) => {
           const found = byJudgmentKey.get(f.key);
           return { key: f.key, label: f.label, value: found?.value ?? '0', detailId: found?.detailId };
         })
-      : visible.judgments;
-  const boolMiscShort = new Map(
-    (config?.misc ?? []).filter((f) => f.type === 'boolean').map((f) => [f.key, f.shortLabel || f.label]),
-  );
+      : nonBoolJudgments;
   async function handleConfirmDelete() {
     if (s.id == null) return;
     setDeleting(true);
@@ -175,13 +181,13 @@ export function ScoreDetail({
         <>
           <div className="section-label">Metrics</div>
           <div className="stat-grid">
-            {visible.metrics.map((m, i) => (
+            {nonBoolMetrics.map((m, i) => (
               <div className="stat" key={m.detailId ?? `${m.key}-${i}`}>
                 <div className="k">{m.label}</div>
                 <div className="v">{m.value}</div>
               </div>
             ))}
-            {visible.metrics.length === 0 && <span className="muted">No metrics recorded.</span>}
+            {nonBoolMetrics.length === 0 && <span className="muted">No metrics recorded.</span>}
           </div>
         </>
       )}
@@ -190,7 +196,9 @@ export function ScoreDetail({
           <div className="section-label">Achievements</div>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             {achievements.map((a, i) => (
-              <span className="pill" key={a.detailId ?? `${a.key}-${i}`}>{a.label}</span>
+              <span className="ach-pill" style={{ fontSize: 12, padding: '3px 10px' }} key={a.detailId ?? `${a.key}-${i}`}>
+                {a.label}
+              </span>
             ))}
           </div>
         </>
@@ -231,22 +239,20 @@ export function ScoreDetail({
               const es = entry.score;
               const isCurrent = es.id === s.id;
               const meta = [
-                showRank && es.playRank ? es.playRank : null,
                 showScore ? es.totalScore.toLocaleString() : null,
                 showAccuracy ? `${es.accuracy.toFixed(2)}%` : null,
                 showCombo ? `${es.maxCombo}x` : null,
               ].filter(Boolean).join(' - ');
-              const rowAchs = entry.details
-                .filter((d) => boolMiscShort.has(d.key) && d.value.trim().toLowerCase() === 'true')
-                .map((d) => boolMiscShort.get(d.key)!);
+              const rowAchs = getAchievementLabels(config, entry.details, true);
               const content = (
                 <>
                   <span className="muted" style={{ minWidth: 24, textAlign: 'right' }}>#{idx + 1}</span>
+                  {showRank && es.playRank ? <span className="rank-pill">{es.playRank}</span> : null}
                   <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                     <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 13, fontWeight: isCurrent ? 700 : 500 }}>{meta}</span>
                       {rowAchs.map((a) => (
-                        <span key={a} className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{a}</span>
+                        <span key={a} className="ach-pill">{a}</span>
                       ))}
                     </div>
                     <div className="muted" style={{ fontSize: 11 }}>{formatFull(es.playTimestamp)}</div>
@@ -694,14 +700,14 @@ export function MetricGraph({
           )}
         </>
       )}
-      {prepared.length > 1 && (
+      {vals.length > 0 && (
         <button
           className="more-link"
           aria-pressed={normalized}
           title="Scale each series independently from 0% to 100%"
           onClick={() => setNormalized((n) => !n)}
         >
-          Normalized
+          {normalized ? 'Normalized' : 'Raw'}
         </button>
       )}
       <span className="muted" style={{ marginLeft: 'auto' }}>{label}</span>
@@ -777,6 +783,320 @@ export function MetricGraph({
         </>
       )}
 
+      {expanded && (
+        <dialog
+          ref={expandDialogRef}
+          className="ritsu"
+          style={{ maxWidth: 920 }}
+          aria-label={label}
+          onCancel={(e) => {
+            e.preventDefault();
+            closeExpanded();
+          }}
+        >
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+            <h2 style={{ margin: 0 }}>{label}</h2>
+            <div className="row" style={{ gap: 6 }}>
+              {([1, 2, 3] as const).map((z) => (
+                <button key={z} className="more-link" aria-pressed={zoom === z} onClick={() => setZoom(z)}>
+                  {z}×
+                </button>
+              ))}
+              <button className="icon-btn" aria-label="Close" onClick={closeExpanded}>
+                <MaterialIcon name="close" />
+              </button>
+            </div>
+          </div>
+          {controls}
+          {legend}
+          <div style={{ overflowX: 'auto', border: '1px solid var(--line)', borderRadius: 8, padding: 8 }}>
+            {renderSvg(zoom)}
+          </div>
+          {readout}
+          <div className="row" style={{ marginTop: 8 }}>
+            <span className="mini-sub">Best {fmtRaw(best)}</span>
+            <span className="mini-sub">Avg {fmtRaw(avg)}</span>
+            <span className="mini-sub">Latest {fmtRaw(latest)}</span>
+          </div>
+        </dialog>
+      )}
+    </div>
+  );
+}
+
+export interface BreakdownSeriesPoint {
+  ts: number;
+  raw: number;
+  /** Optional explicit normalized value (0–100), e.g. `% of totalNotes`. */
+  norm?: number;
+  label?: string;
+}
+
+export interface BreakdownSeries {
+  name: string;
+  points: BreakdownSeriesPoint[];
+}
+
+/**
+ * Multi-series numeric breakdown graph (Combo Trend, Judgement Breakdown, Metric Breakdown)
+ * with Raw / Normalized toggle, clickable point readout, legend toggles, and zoom dialog.
+ */
+export function BreakdownGraph({
+  series,
+  label,
+  unit = '',
+  decimals = 0,
+  defaultNormalized = false,
+}: {
+  series: BreakdownSeries[];
+  label: string;
+  unit?: string;
+  decimals?: number;
+  defaultNormalized?: boolean;
+}) {
+  const [normalized, setNormalized] = useState(defaultNormalized);
+  const [hidden, setHidden] = useState<Record<string, boolean>>({});
+  const [selected, setSelected] = useState<{
+    seriesName: string;
+    pointLabel?: string;
+    color: string;
+    ts: number;
+    rawVal: number;
+    normVal: number;
+  } | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [zoom, setZoom] = useState<1 | 2 | 3>(1);
+  const expandDialogRef = useRef<HTMLDialogElement>(null);
+
+  const prepared = useMemo(
+    () =>
+      series
+        .map((s, i) => ({
+          name: s.name,
+          color: SERIES_COLORS[i % SERIES_COLORS.length],
+          points: s.points
+            .filter((p) => Number.isFinite(p.ts) && Number.isFinite(p.raw))
+            .sort((a, b) => a.ts - b.ts),
+        }))
+        .filter((s) => s.points.length > 0),
+    [series],
+  );
+  const visible = prepared.filter((s) => !hidden[s.name]);
+  const hasExplicitNorm = visible.some((s) => s.points.some((p) => typeof p.norm === 'number' && Number.isFinite(p.norm)));
+
+  const bounds = useMemo(() => {
+    const map = new Map<string, { min: number; max: number }>();
+    for (const s of visible) {
+      const vals = s.points.map((p) => p.raw);
+      map.set(s.name, { min: Math.min(...vals), max: Math.max(...vals) });
+    }
+    return map;
+  }, [visible]);
+
+  const plotVal = (seriesName: string, p: BreakdownSeriesPoint) => {
+    if (!normalized) return p.raw;
+    if (typeof p.norm === 'number' && Number.isFinite(p.norm)) return Math.max(0, Math.min(100, p.norm));
+    const b = bounds.get(seriesName);
+    if (!b || b.max === b.min) return 50;
+    return ((p.raw - b.min) / (b.max - b.min)) * 100;
+  };
+
+  const fmtRaw = (v: number) =>
+    `${decimals > 0 ? v.toFixed(decimals) : Math.round(v).toLocaleString()}${unit}`;
+  const fmtAxis = (v: number) => (normalized ? `${Math.round(v)}%` : fmtRaw(v));
+  const fmtDate = (ts: number) => {
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  };
+
+  const flat = visible.flatMap((s) => s.points);
+  const vals = flat.map((p) => p.raw);
+  const plotted = visible.flatMap((s) => s.points.map((p) => plotVal(s.name, p)));
+  const [lo, hi] = normalized
+    ? [0, 100]
+    : plotted.length > 0
+      ? (() => {
+          const mn = Math.min(...plotted);
+          const mx = Math.max(...plotted);
+          return mn === mx ? [Math.max(0, mn - 1), mx + 1] : [mn, mx];
+        })()
+      : [0, 1];
+  const best = vals.length > 0 ? Math.max(...vals) : 0;
+  const avg = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+  const latest = flat.length > 0 ? [...flat].sort((a, b) => a.ts - b.ts)[flat.length - 1].raw : 0;
+
+  const W = 560;
+  const H = 180;
+  const PL = 52;
+  const PR = 14;
+  const PT = 12;
+  const PB = 26;
+  const IW = W - PL - PR;
+  const IH = H - PT - PB;
+  const y = (v: number) => PT + IH - ((v - lo) / (hi - lo || 1)) * IH;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => lo + (hi - lo) * t);
+
+  const order = visible
+    .flatMap((s, si) => s.points.map((p, pi) => ({ si, pi, ts: p.ts })))
+    .sort((a, b) => a.ts - b.ts);
+  const rank = new Map<string, number>();
+  order.forEach((o, i) => rank.set(`${o.si}:${o.pi}`, i));
+  const nDots = order.length;
+  const x = (si: number, pi: number) =>
+    nDots <= 1 ? PL + IW / 2 : PL + ((rank.get(`${si}:${pi}`) ?? 0) / (nDots - 1)) * IW;
+
+  function renderSvg(zoomFactor: number) {
+    return (
+      <svg
+        className="line-chart"
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`${label}${normalized ? ' (normalized)' : ''}`}
+        style={zoomFactor > 1 ? { width: `${zoomFactor * 100}%`, minWidth: `${zoomFactor * 100}%`, height: 260 } : undefined}
+      >
+        {ticks.map((t, i) => (
+          <g key={i}>
+            <line x1={PL} x2={W - PR} y1={y(t)} y2={y(t)} stroke="var(--line)" />
+            <text x={PL - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--muted)">{fmtAxis(t)}</text>
+          </g>
+        ))}
+        {visible.map((s, si) => {
+          const path = s.points.map((p, pi) => `${x(si, pi)},${y(plotVal(s.name, p))}`).join(' ');
+          return (
+            <g key={s.name}>
+              {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={2} />}
+              {s.points.map((p, pi) => {
+                const pv = plotVal(s.name, p);
+                const isSel = selected?.seriesName === s.name && selected.ts === p.ts && selected.rawVal === p.raw;
+                return (
+                  <g
+                    key={pi}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() =>
+                      setSelected(
+                        isSel
+                          ? null
+                          : { seriesName: s.name, pointLabel: p.label, color: s.color, ts: p.ts, rawVal: p.raw, normVal: pv },
+                      )
+                    }
+                  >
+                    {isSel && (
+                      <circle cx={x(si, pi)} cy={y(pv)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
+                    )}
+                    <circle cx={x(si, pi)} cy={y(pv)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
+                      <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.ts)}: ${fmtRaw(p.raw)}${normalized ? ` (${Math.round(pv)}%)` : ''}`}</title>
+                    </circle>
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })}
+        {order.length > 0 && (
+          <text x={PL} y={H - 6} fontSize={11} fill="var(--muted)">{fmtDate(order[0].ts)}</text>
+        )}
+        {nDots > 1 && (
+          <text x={W - PR} y={H - 6} textAnchor="end" fontSize={11} fill="var(--muted)">
+            {fmtDate(order[nDots - 1].ts)}
+          </text>
+        )}
+      </svg>
+    );
+  }
+
+  function openExpanded() {
+    setExpanded(true);
+    requestAnimationFrame(() => expandDialogRef.current?.showModal());
+  }
+
+  function closeExpanded() {
+    expandDialogRef.current?.close();
+    setExpanded(false);
+    setZoom(1);
+  }
+
+  const controls = (
+    <div className="row" style={{ marginBottom: 8, gap: 6 }}>
+      {prepared.length > 0 && (
+        <button
+          className="more-link"
+          aria-pressed={normalized}
+          title={hasExplicitNorm ? 'Toggle raw values vs % of total notes' : 'Scale each series independently from 0% to 100%'}
+          onClick={() => setNormalized((n) => !n)}
+        >
+          {normalized ? 'Normalized' : 'Raw'}
+        </button>
+      )}
+      <span className="muted" style={{ marginLeft: 'auto' }}>{label}</span>
+      {vals.length > 0 && (
+        <button className="more-link" aria-label="Expand graph" title="Expand & zoom" onClick={openExpanded}>
+          <MaterialIcon name="zoom_in" size={14} />
+        </button>
+      )}
+    </div>
+  );
+
+  const legend = prepared.length > 1 && (
+    <div className="row" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+      {prepared.map((s) => (
+        <button
+          key={s.name}
+          className="more-link"
+          title={s.name}
+          style={{
+            opacity: hidden[s.name] ? 0.4 : 1,
+            borderColor: hidden[s.name] ? undefined : s.color,
+            maxWidth: 220,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+          onClick={() => setHidden((h) => ({ ...h, [s.name]: !h[s.name] }))}
+        >
+          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: s.color, marginRight: 6 }} />
+          {s.name}
+        </button>
+      ))}
+    </div>
+  );
+
+  const readout = selected && (
+    <div className="row" style={{ marginTop: 6, gap: 8, fontSize: 12 }}>
+      <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 99, background: selected.color }} />
+      <strong>{selected.seriesName}</strong>
+      {selected.pointLabel && <span>{selected.pointLabel}</span>}
+      <span>{fmtRaw(selected.rawVal)}{normalized ? ` (${selected.normVal.toFixed(1)}%)` : ''}</span>
+      <span className="muted">{formatFull(selected.ts)}</span>
+      <button
+        className="more-link"
+        aria-label="Deselect point"
+        style={{ padding: '1px 6px', marginLeft: 'auto' }}
+        onClick={() => setSelected(null)}
+      >
+        Dismiss
+      </button>
+    </div>
+  );
+
+  return (
+    <div style={{ marginBottom: 16 }}>
+      {controls}
+      {legend}
+      {vals.length === 0 ? (
+        <p className="muted">
+          {prepared.length > 0 ? 'No series visible — toggle a legend item above.' : 'No data recorded yet.'}
+        </p>
+      ) : (
+        <>
+          {renderSvg(1)}
+          {readout}
+          <div className="row" style={{ marginTop: 6 }}>
+            <span className="mini-sub">Best {fmtRaw(best)}</span>
+            <span className="mini-sub">Avg {fmtRaw(avg)}</span>
+            <span className="mini-sub">Latest {fmtRaw(latest)}</span>
+          </div>
+        </>
+      )}
       {expanded && (
         <dialog
           ref={expandDialogRef}

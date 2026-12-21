@@ -1,23 +1,42 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { useFullScores } from '../components/scores.tsx';
-import { MetricGraph } from '../components/detail.tsx';
+import { useConfigMap, useFullScores } from '../components/scores.tsx';
+import { BreakdownGraph, MetricGraph, type BreakdownSeries } from '../components/detail.tsx';
+import { EditScoreDialog } from '../components/EditScore.tsx';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { LocalRankingsCard, SummaryCard } from '../components/SummaryCards.tsx';
-import { timeAgo } from '../lib/calc/dates.ts';
+import { PeriodFilterBar, filterScoresByPeriod, initialDetailPeriod } from '../components/PeriodFilter.tsx';
 import { chartPath } from '../lib/chartRoute.ts';
+import { timeAgo } from '../lib/calc/dates.ts';
+import {
+  getAchievementLabels,
+  hasSlot,
+  isAccuracyEnabled,
+  isRankEnabled,
+  isSentinelDiffName,
+  isSentinelLevel,
+  totalNotesForScore,
+} from '../lib/config/types.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
 
 const EMPTY_SCORES: FullScore[] = [];
 
 export default function ChartDetailsPage() {
-  const { configId, song, diff, val } = useParams();
-  const [query] = useSearchParams();
+  const { configId = '' } = useParams();
+  const [sp] = useSearchParams();
+  const songTitle = sp.get('song') ?? '';
+  const diffName = sp.get('diff') ?? '';
+  const diffVal = sp.get('val') ?? '';
   const all = useFullScores() ?? EMPTY_SCORES;
-  const songTitle = song ?? query.get('song') ?? '';
-  const diffName = diff ?? query.get('diff') ?? '';
-  const diffVal = val ?? query.get('val') ?? '';
-  const rows = useMemo(
+  const configMap = useConfigMap();
+  const numericConfigId = Number(configId);
+  const config = Number.isFinite(numericConfigId) ? configMap?.get(numericConfigId) ?? null : null;
+
+  const [period, setPeriod] = useState(initialDetailPeriod);
+  const [sortMode, setSortMode] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO'>('SCORE');
+  const [editingItem, setEditingItem] = useState<FullScore | null>(null);
+
+  const chartAllRows = useMemo(
     () =>
       all.filter(
         (f) =>
@@ -28,8 +47,20 @@ export default function ChartDetailsPage() {
       ),
     [all, configId, songTitle, diffName, diffVal],
   );
+  const years = useMemo(() => {
+    const s = new Set(chartAllRows.map((r) => new Date(r.score.playTimestamp).getFullYear()));
+    s.add(new Date().getFullYear());
+    return [...s].sort((a, b) => b - a);
+  }, [chartAllRows]);
+  const rows = useMemo(() => filterScoresByPeriod(chartAllRows, period), [chartAllRows, period]);
+
+  const showRank = isRankEnabled(config);
+  const showAccuracy = isAccuracyEnabled(config);
+  const showScore = hasSlot(config, 'scoreRect');
+  const showCombo = hasSlot(config, 'comboRect');
+
   const others = useMemo(() => {
-    const unique = new Map<string, { row: (typeof all)[number]; plays: number }>();
+    const unique = new Map<string, { row: FullScore; plays: number }>();
     for (const f of all) {
       const s = f.score;
       if (String(s.configId) !== configId || s.songTitle !== songTitle) continue;
@@ -41,30 +72,92 @@ export default function ChartDetailsPage() {
     }
     return [...unique.entries()].sort((a, b) => a[1].row.score.difficultySortValue - b[1].row.score.difficultySortValue);
   }, [all, configId, songTitle, diffName, diffVal]);
-  // Android ChartDetailsScreen parity: rankings sort by metric desc (default Score).
-  const [sortMode, setSortMode] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO'>('SCORE');
+
   const sortedRows = useMemo(() => {
-    const key = sortMode === 'SCORE' ? 'totalScore' : sortMode === 'ACCURACY' ? 'accuracy' : 'maxCombo';
+    const sortKey = sortMode === 'SCORE' ? 'totalScore' : sortMode === 'ACCURACY' ? 'accuracy' : 'maxCombo';
     return [...rows]
-      .sort((a, b) => b.score[key] - a.score[key])
+      .sort((a, b) => b.score[sortKey] - a.score[sortKey])
       .map((r) => ({
         key: String(r.score.id),
-        primary: `${r.score.playRank} - ${r.score.totalScore.toLocaleString()}`,
-        secondary: `${r.score.accuracy.toFixed(2)}% · ${r.score.maxCombo}x`,
+        rank: showRank && r.score.playRank ? r.score.playRank : undefined,
+        badges: getAchievementLabels(config, r.details, true),
+        primary: showScore ? r.score.totalScore.toLocaleString() : showAccuracy ? `${r.score.accuracy.toFixed(2)}%` : `${r.score.maxCombo}x`,
+        secondary: [
+          showScore && showAccuracy ? `${r.score.accuracy.toFixed(2)}%` : null,
+          showCombo ? `${r.score.maxCombo}x` : null,
+        ].filter(Boolean).join(' · '),
         trailing: timeAgo(r.score.playTimestamp),
+        onClick: () => setEditingItem(r),
       }));
-  }, [rows, sortMode]);
+  }, [rows, sortMode, config, showRank, showScore, showAccuracy, showCombo]);
 
-  const series = useMemo(() => {
-    const dn = diffName.trim();
-    const dv = diffVal.trim();
+  const chartLabel = useMemo(() => {
     const diff = [
-      dn && dn.toLowerCase() !== 'unknown' ? dn : '',
-      dv && dv !== '0' && dv !== '0.0' ? dv : '',
+      !isSentinelDiffName(diffName) ? diffName.trim() : '',
+      !isSentinelLevel(diffVal) ? diffVal.trim() : '',
     ].filter(Boolean).join(' ');
-    const name = diff ? `${songTitle} [${diff}]` : songTitle;
-    return [{ name, scores: rows.map((r) => r.score) }];
-  }, [songTitle, diffName, diffVal, rows]);
+    return diff ? `${songTitle} [${diff}]` : songTitle;
+  }, [songTitle, diffName, diffVal]);
+
+  const series = useMemo(
+    () => [{ name: chartLabel, scores: rows.map((r) => r.score) }],
+    [chartLabel, rows],
+  );
+
+  const comboSeries = useMemo<BreakdownSeries[]>(() => {
+    if (!showCombo) return [];
+    const pts = rows.map((r) => {
+      const total = totalNotesForScore(config, r.details);
+      return {
+        ts: r.score.playTimestamp,
+        raw: r.score.maxCombo,
+        norm: total > 0 ? (r.score.maxCombo / total) * 100 : undefined,
+      };
+    });
+    return pts.length > 0 ? [{ name: 'Max Combo', points: pts }] : [];
+  }, [rows, config, showCombo]);
+
+  const judgmentSeries = useMemo<BreakdownSeries[]>(() => {
+    const fields = (config?.judgments ?? []).filter((f) => f.type !== 'boolean' && f.type !== 'text');
+    if (fields.length === 0) return [];
+    return fields
+      .map((f) => ({
+        name: f.label,
+        points: rows
+          .map((r) => {
+            const d = r.details.find((x) => x.key === f.key);
+            const raw = d ? Number(d.value) : 0;
+            if (!Number.isFinite(raw)) return null;
+            const total = totalNotesForScore(config, r.details);
+            return {
+              ts: r.score.playTimestamp,
+              raw,
+              norm: total > 0 ? (raw / total) * 100 : undefined,
+            };
+          })
+          .filter((p): p is NonNullable<typeof p> => p !== null),
+      }))
+      .filter((s) => s.points.length > 0);
+  }, [rows, config]);
+
+  const metricSeries = useMemo<BreakdownSeries[]>(() => {
+    const fields = (config?.metrics ?? []).filter((f) => f.type !== 'boolean' && f.type !== 'text');
+    if (fields.length === 0) return [];
+    return fields
+      .map((f) => ({
+        name: f.label,
+        points: rows
+          .map((r) => {
+            const d = r.details.find((x) => x.key === f.key);
+            if (!d) return null;
+            const raw = Number(d.value);
+            if (!Number.isFinite(raw)) return null;
+            return { ts: r.score.playTimestamp, raw };
+          })
+          .filter((p): p is NonNullable<typeof p> => p !== null),
+      }))
+      .filter((s) => s.points.length > 0);
+  }, [rows, config]);
 
   return (
     <div className="split">
@@ -85,19 +178,21 @@ export default function ChartDetailsPage() {
           <h1 className="page-title" style={{ marginBottom: 4 }}>{songTitle}</h1>
           <div className="row">
             {(() => {
-              const dn = diffName.trim();
-              const dv = diffVal.trim();
-              const label = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', dv].filter(Boolean).join(' ');
+              const label = [
+                !isSentinelDiffName(diffName) ? diffName.trim() : '',
+                !isSentinelLevel(diffVal) ? diffVal.trim() : '',
+              ].filter(Boolean).join(' ');
               return label ? <span className="pill">{label}</span> : null;
             })()}
-            {rows[0] && <span className="muted">{rows[0].gameName}</span>}
+            {chartAllRows[0] && <span className="muted">{chartAllRows[0].gameName}</span>}
             <span className="muted">{rows.length} {rows.length === 1 ? 'play' : 'plays'}</span>
           </div>
         </div>
+        <PeriodFilterBar value={period} onChange={setPeriod} years={years} />
         <LocalRankingsCard
           title="Local chart rankings"
           rows={sortedRows}
-          emptyMessage="No records for this chart yet."
+          emptyMessage={period.mode === 'all' ? 'No records for this chart yet.' : 'No scores matching date filters.'}
           controls={(['SCORE', 'ACCURACY', 'MAX_COMBO'] as const).map((m) => (
             <button
               key={m}
@@ -113,11 +208,12 @@ export default function ChartDetailsPage() {
           <SummaryCard title="Other difficulties" icon="library_music">
             <div className="row">
               {others.map(([path, { row: r, plays }]) => {
-                const dn = r.score.difficultyName.trim();
-                const hasDn = dn !== '' && dn.toLowerCase() !== 'unknown';
-                const dv = r.score.difficultyVal.trim();
-                const hasDv = dv !== '' && dv !== '0' && dv !== '0.0';
-                const label = [hasDn ? `[${dn}]` : '', hasDv ? dv : ''].filter(Boolean).join(' ');
+                const hasDn = !isSentinelDiffName(r.score.difficultyName);
+                const hasDv = !isSentinelLevel(r.score.difficultyVal);
+                const label = [
+                  hasDn ? `[${r.score.difficultyName.trim()}]` : '',
+                  hasDv ? r.score.difficultyVal.trim() : '',
+                ].filter(Boolean).join(' ');
                 return (
                   <Link className="btn" key={path} to={path}>
                     {label || 'Other chart'} <span className="muted">({plays})</span>
@@ -130,13 +226,35 @@ export default function ChartDetailsPage() {
       </section>
       <div className="divider" />
       <section>
-        <SummaryCard title="Accuracy over time" icon="auto_graph">
-          <MetricGraph series={series} label="Accuracy over time" fixedMetric="accuracy" />
-        </SummaryCard>
-        <SummaryCard title="Score over time" icon="auto_graph">
-          <MetricGraph series={series} label="Score over time" fixedMetric="score" />
-        </SummaryCard>
+        {showScore && (
+          <SummaryCard title="Score over time" icon="auto_graph">
+            <MetricGraph series={series} label="Score over time" fixedMetric="score" />
+          </SummaryCard>
+        )}
+        {showAccuracy && (
+          <SummaryCard title="Accuracy over time" icon="auto_graph">
+            <MetricGraph series={series} label="Accuracy over time" fixedMetric="accuracy" />
+          </SummaryCard>
+        )}
+        {comboSeries.length > 0 && (
+          <SummaryCard title="Max Combo over time" icon="auto_graph">
+            <BreakdownGraph series={comboSeries} label="Max Combo over time" unit="x" />
+          </SummaryCard>
+        )}
+        {judgmentSeries.length > 0 && (
+          <SummaryCard title="Judgement Breakdown" icon="auto_graph">
+            <BreakdownGraph series={judgmentSeries} label="Judgement Breakdown" />
+          </SummaryCard>
+        )}
+        {metricSeries.length > 0 && (
+          <SummaryCard title="Metric Breakdown" icon="auto_graph">
+            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} />
+          </SummaryCard>
+        )}
       </section>
+      {editingItem && (
+        <EditScoreDialog item={editingItem} config={config} onClose={() => setEditingItem(null)} />
+      )}
     </div>
   );
 }

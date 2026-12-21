@@ -190,6 +190,30 @@ export function TopChartsCard({
   );
 }
 
+function interleaveByGame(scores: FullScore[]): FullScore[] {
+  const byGame = new Map<number, FullScore[]>();
+  for (const f of scores) {
+    const id = f.score.configId;
+    const list = byGame.get(id);
+    if (list) list.push(f);
+    else byGame.set(id, [f]);
+  }
+  const queues = [...byGame.values()];
+  if (queues.length <= 1) return scores;
+  const out: FullScore[] = [];
+  for (let round = 0; ; round++) {
+    let added = false;
+    for (const q of queues) {
+      if (round < q.length) {
+        out.push(q[round]);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+  return out;
+}
+
 export function TopScoresCard({
   scores,
   configMap,
@@ -211,7 +235,7 @@ export function TopScoresCard({
   const gameOptions = [...new Set(scores.map((f) => f.gameName))].sort();
   const activeGame = gameFilter !== 'ALL' && gameOptions.includes(gameFilter) ? gameFilter : 'ALL';
   const filteredScores = activeGame === 'ALL'
-    ? scores
+    ? interleaveByGame(scores)
     : scores.filter((f) => f.gameName === activeGame);
   const shown = expanded ? filteredScores : filteredScores.slice(0, limit);
   const remaining = Math.max(0, filteredScores.length - limit);

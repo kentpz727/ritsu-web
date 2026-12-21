@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFullScores, useConfigMap } from '../components/scores.tsx';
-import { MetricGraph } from '../components/detail.tsx';
+import { BreakdownGraph, type BreakdownSeries } from '../components/detail.tsx';
 import { monthKey, monthLabel } from '../lib/calc/dates.ts';
 import { rankingValue } from '../lib/calc/scoring.ts';
 import { chartPath } from '../lib/chartRoute.ts';
-import { getAchievementLabels, hasSlot, isAccuracyEnabled, isRankEnabled } from '../lib/config/types.ts';
+import { getAchievementLabels, hasSlot, isAccuracyEnabled, isRankEnabled, totalNotesForScore } from '../lib/config/types.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
 import { renderSummaryPng, type SummaryExportMode } from '../lib/summaryExport.ts';
@@ -72,6 +72,7 @@ export default function DataPage() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [scoreSort, setScoreSort] = useState<'ACCURACY' | 'COMBO'>('ACCURACY');
+  const [trendMetric, setTrendMetric] = useState<'ACCURACY' | 'COMBO'>('ACCURACY');
   const [exportMode, setExportMode] = useState<SummaryExportMode>('combined');
   const [selectedGames, setSelectedGames] = useState<string[]>([]);
   const [diffFilter, setDiffFilter] = useState('');
@@ -282,26 +283,40 @@ export default function DataPage() {
     return scored.sort((a, b) => b.v - a.v).map((s) => s.f);
   }, [period, configMap, scoreSort]);
 
-  // Same split-series treatment as game details: one connected line per game.
-  const gameSeries = useMemo(() => {
-    const m = new Map<string, typeof period.list>();
-    for (const f of period.list) {
-      const arr = m.get(f.gameName) ?? [];
-      arr.push(f);
-      m.set(f.gameName, arr);
-    }
-    return [...m.entries()].map(([name, rs]) => ({
-      name,
-      scores: rs.map((r) => {
-        const dn = r.score.difficultyName.trim();
-        const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', r.score.difficultyVal.trim()].filter(Boolean).join(' ');
-        return {
-          ...r.score,
-          label: diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle,
-        };
+  const hasTrendCombo = useMemo(
+    () =>
+      period.list.some((f) => {
+        const cfg = configMap?.get(f.score.configId);
+        return cfg ? hasSlot(cfg, 'comboRect') : f.score.maxCombo > 0;
       }),
-    }));
-  }, [period]);
+    [period, configMap],
+  );
+  const activeTrend = trendMetric === 'COMBO' && hasTrendCombo ? 'COMBO' : 'ACCURACY';
+
+  // Single chronological series across all plays (same behavior as Max Combo Trend).
+  const trendSeries = useMemo<BreakdownSeries[]>(() => {
+    const pts = period.list.flatMap((f) => {
+      const cfg = configMap?.get(f.score.configId);
+      const dn = f.score.difficultyName.trim();
+      const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', f.score.difficultyVal.trim()].filter(Boolean).join(' ');
+      const label = `${f.gameName} · ${diff ? `${f.score.songTitle} [${diff}]` : f.score.songTitle}`;
+      if (activeTrend === 'COMBO') {
+        if (cfg && !hasSlot(cfg, 'comboRect')) return [];
+        const total = totalNotesForScore(cfg, f.details);
+        return [
+          {
+            ts: f.score.playTimestamp,
+            raw: f.score.maxCombo,
+            norm: total > 0 ? (f.score.maxCombo / total) * 100 : undefined,
+            label,
+          },
+        ];
+      }
+      if (cfg && !isAccuracyEnabled(cfg)) return [];
+      return [{ ts: f.score.playTimestamp, raw: f.score.accuracy, label }];
+    });
+    return pts.length > 0 ? [{ name: activeTrend === 'COMBO' ? 'Max Combo' : 'Accuracy', points: pts }] : [];
+  }, [period, configMap, activeTrend]);
 
   const periodLabel = useMemo(() => {
     if (mode === 'all') return 'All time';
@@ -460,14 +475,38 @@ export default function DataPage() {
             playCount={period.list.length}
             clamped={period.clamped}
           />
-          {gameSeries.length > 0 && (
-            <SummaryCard title="Game trends" icon="auto_graph" subtitle="normalized by game">
-              <MetricGraph
-                series={gameSeries}
-                label="Accuracy & combo over time"
-                defaultNormalized={gameSeries.length > 1}
-                hideScore
-              />
+          {(trendSeries.length > 0 || hasTrendCombo) && (
+            <SummaryCard title="Game trends" icon="auto_graph" subtitle="accuracy & combo over time">
+              <div className="row" style={{ marginBottom: 8, gap: 6 }}>
+                <button
+                  className="more-link"
+                  aria-pressed={activeTrend === 'ACCURACY'}
+                  onClick={() => setTrendMetric('ACCURACY')}
+                >
+                  Accuracy
+                </button>
+                {hasTrendCombo && (
+                  <button
+                    className="more-link"
+                    aria-pressed={activeTrend === 'COMBO'}
+                    onClick={() => setTrendMetric('COMBO')}
+                  >
+                    Combo
+                  </button>
+                )}
+              </div>
+              {trendSeries.length > 0 ? (
+                <BreakdownGraph
+                  key={activeTrend}
+                  series={trendSeries}
+                  label={activeTrend === 'COMBO' ? 'Max Combo over time' : 'Accuracy over time'}
+                  unit={activeTrend === 'COMBO' ? 'x' : '%'}
+                  decimals={activeTrend === 'COMBO' ? 0 : 2}
+                  allowNormalize={activeTrend === 'COMBO'}
+                />
+              ) : (
+                <p className="muted">No accuracy data in this period.</p>
+              )}
             </SummaryCard>
           )}
           {msg && <p className="muted" role="status">{msg}</p>}

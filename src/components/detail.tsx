@@ -432,6 +432,53 @@ const SERIES_COLORS = [
   '#80cbc4', '#f48fb1', '#a5d6a7', '#90caf9', '#ffcc80', '#ce93d8',
 ];
 
+/**
+ * Index-based OLS linear regression matching ritsu-0.3.apk's LineGraphKt and
+ * GraphDetailScreenKt: returns fitted start/end Y values over indices 0..n-1.
+ */
+function trendEndpoints(ys: number[]): { start: number; end: number } | null {
+  const n = ys.length;
+  if (n < 2) return null;
+  let sumX = 0;
+  let sumY = 0;
+  let sumXY = 0;
+  let sumX2 = 0;
+  for (let i = 0; i < n; i++) {
+    const y = ys[i];
+    if (!Number.isFinite(y)) return null;
+    sumX += i;
+    sumY += y;
+    sumXY += i * y;
+    sumX2 += i * i;
+  }
+  const denom = n * sumX2 - sumX * sumX;
+  if (denom === 0) return null;
+  const slope = (n * sumXY - sumX * sumY) / denom;
+  const intercept = (sumY - slope * sumX) / n;
+  return { start: intercept, end: slope * (n - 1) + intercept };
+}
+
+/** Clip a line segment vertically to [yMin, yMax] without altering its slope. */
+function clipLineY(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  yMin: number,
+  yMax: number,
+): [number, number, number, number] | null {
+  const dy = y2 - y1;
+  if (dy === 0) {
+    return y1 < yMin || y1 > yMax ? null : [x1, y1, x2, y2];
+  }
+  const ta = (yMin - y1) / dy;
+  const tb = (yMax - y1) / dy;
+  const t0 = Math.max(0, Math.min(ta, tb));
+  const t1 = Math.min(1, Math.max(ta, tb));
+  if (t0 > t1) return null;
+  return [x1 + (x2 - x1) * t0, y1 + dy * t0, x1 + (x2 - x1) * t1, y1 + dy * t1];
+}
+
 type GraphMetric = 'accuracy' | 'score' | 'combo';
 
 interface ExtendedPoint extends GraphPoint {
@@ -445,6 +492,7 @@ export function MetricGraph({
   fixedMetric,
   defaultNormalized = false,
   hideScore = false,
+  showTrendLine = false,
 }: {
   series: MetricSeries[];
   label: string;
@@ -454,6 +502,8 @@ export function MetricGraph({
   defaultNormalized?: boolean;
   /** Hide the Score toggle (e.g. when comparing across different games). */
   hideScore?: boolean;
+  /** Draw the APK's dashed OLS linear-regression line for a single visible series. */
+  showTrendLine?: boolean;
 }) {
   const [metric, setMetric] = useState<GraphMetric>('accuracy');
   const active = fixedMetric ?? metric;
@@ -481,8 +531,6 @@ export function MetricGraph({
       series.map((s, i) => ({
         name: s.name,
         color: SERIES_COLORS[i % SERIES_COLORS.length],
-        dashed: false,
-        synthetic: false,
         // Corrupt rows never reach the SVG: one NaN token kills a whole polyline.
         points: s.scores
           .map((p): ExtendedPoint | null => {
@@ -499,19 +547,7 @@ export function MetricGraph({
       })),
     [series],
   );
-  // "All plays" trend line (dashed): guarantees a visible improvement line once
-  // two total plays exist, even when every chart has a single dot. Toggleable.
-  const withAll = useMemo(() => {
-    if (prepared.length <= 1) return prepared;
-    const pts = prepared
-      .flatMap((s) => s.points)
-      .sort((a, b) => a.playTimestamp - b.playTimestamp);
-    if (pts.length < 2) return prepared;
-    return [...prepared, { name: 'All plays', color: '#8fa3b8', dashed: true, synthetic: true, points: pts }];
-  }, [prepared]);
-  const visible = withAll.filter((s) => !hidden[s.name]);
-  const real = visible.filter((s) => !s.synthetic);
-  const synth = visible.filter((s) => s.synthetic);
+  const visible = prepared.filter((s) => !hidden[s.name]);
   const rawMetricOf = (p: ExtendedPoint) =>
     active === 'accuracy' ? p.accuracy : active === 'combo' ? p.maxCombo : p.totalScore;
   const fmtRaw = (v: number) =>
@@ -553,7 +589,7 @@ export function MetricGraph({
   const ih = H - PT - PB;
   // Group X positions by unique chronological timestamp so points sharing the
   // same play timestamp align vertically instead of smearing horizontally.
-  const uniqueTs = [...new Set(real.flatMap((s) => s.points.map((p) => p.playTimestamp)))].sort((a, b) => a - b);
+  const uniqueTs = [...new Set(visible.flatMap((s) => s.points.map((p) => p.playTimestamp)))].sort((a, b) => a - b);
   const tsIndex = new Map<number, number>();
   uniqueTs.forEach((ts, k) => tsIndex.set(ts, k));
   const nSlots = uniqueTs.length;
@@ -563,7 +599,7 @@ export function MetricGraph({
     : graphDomain(vals, active === 'accuracy' ? 'accuracy' : 'score');
   const span = max - min || 1;
   const y = (v: number) => PT + (1 - (v - min) / span) * ih;
-  const flat = real
+  const flat = visible
     .flatMap((s) => s.points.map((p) => ({ ts: p.playTimestamp, v: rawMetricOf(p) })))
     .sort((a, b) => a.ts - b.ts);
   const best = flat.length > 0 ? Math.max(...flat.map((p) => p.v)) : 0;
@@ -594,7 +630,32 @@ export function MetricGraph({
             <text x={PL - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--muted)">{fmtAxis(t)}</text>
           </g>
         ))}
-        {real.map((s) => {
+        {showTrendLine && visible.length === 1 && (() => {
+          const s = visible[0];
+          const tr = trendEndpoints(s.points.map((p) => plotVal(s.name, p)));
+          if (!tr) return null;
+          const clip = clipLineY(
+            curX(s.points[0].playTimestamp),
+            y(tr.start),
+            curX(s.points[s.points.length - 1].playTimestamp),
+            y(tr.end),
+            PT,
+            H - PB,
+          );
+          return clip ? (
+            <line
+              x1={clip[0]}
+              y1={clip[1]}
+              x2={clip[2]}
+              y2={clip[3]}
+              stroke={s.color}
+              strokeOpacity={0.45}
+              strokeWidth={1.5}
+              strokeDasharray="6 6"
+            />
+          ) : null;
+        })()}
+        {visible.map((s) => {
           const path = s.points.map((p) => `${curX(p.playTimestamp)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
@@ -626,16 +687,6 @@ export function MetricGraph({
                   </g>
                 );
               })}
-            </g>
-          );
-        })}
-        {synth.map((s) => {
-          const path = s.points.map((p) => `${curX(p.playTimestamp)},${y(plotVal(s.name, p))}`).join(' ');
-          return (
-            <g key={s.name}>
-              {s.points.length > 1 && (
-                <polyline points={path} fill="none" stroke={s.color} strokeWidth={1.5} strokeDasharray="5 4" />
-              )}
             </g>
           );
         })}
@@ -712,13 +763,13 @@ export function MetricGraph({
     </div>
   );
 
-  const legend = withAll.length > 1 && (
+  const legend = prepared.length > 1 && (
     <details style={{ marginBottom: 6 }}>
       <summary className="muted" style={{ fontSize: 11, cursor: 'pointer', userSelect: 'none' }}>
-        Series ({withAll.length - Object.values(hidden).filter(Boolean).length}/{withAll.length})
+        Series ({prepared.length - Object.values(hidden).filter(Boolean).length}/{prepared.length})
       </summary>
       <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
-        {withAll.map((s) => (
+        {prepared.map((s) => (
           <button
             key={s.name}
             className="more-link"
@@ -849,6 +900,7 @@ export function BreakdownGraph({
   decimals = 0,
   defaultNormalized = false,
   allowNormalize = true,
+  showTrendLine = false,
 }: {
   series: BreakdownSeries[];
   label: string;
@@ -856,6 +908,8 @@ export function BreakdownGraph({
   decimals?: number;
   defaultNormalized?: boolean;
   allowNormalize?: boolean;
+  /** Draw the APK's dashed OLS linear-regression line for a single visible series (`'dialog'` = expanded view only). */
+  showTrendLine?: boolean | 'dialog';
 }) {
   const [normalizedState, setNormalized] = useState(defaultNormalized);
   const normalized = allowNormalize && normalizedState;
@@ -981,6 +1035,31 @@ export function BreakdownGraph({
             <text x={PL - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--muted)">{fmtAxis(t)}</text>
           </g>
         ))}
+        {(showTrendLine === true || (showTrendLine === 'dialog' && inDialog)) && visible.length === 1 && (() => {
+          const s = visible[0];
+          const tr = trendEndpoints(s.points.map((p) => plotVal(s.name, p)));
+          if (!tr) return null;
+          const clip = clipLineY(
+            curX(s.points[0].ts),
+            y(tr.start),
+            curX(s.points[s.points.length - 1].ts),
+            y(tr.end),
+            PT,
+            H - PB,
+          );
+          return clip ? (
+            <line
+              x1={clip[0]}
+              y1={clip[1]}
+              x2={clip[2]}
+              y2={clip[3]}
+              stroke={s.color}
+              strokeOpacity={0.45}
+              strokeWidth={1.5}
+              strokeDasharray="6 6"
+            />
+          ) : null;
+        })()}
         {visible.map((s) => {
           const path = s.points.map((p) => `${curX(p.ts)},${y(plotVal(s.name, p))}`).join(' ');
           return (
@@ -1160,11 +1239,13 @@ export function BreakdownGraph({
             {renderSvg(zoom, true)}
           </div>
           {readout}
-          <div className="row" style={{ marginTop: 8 }}>
-            <span className="mini-sub">Best {fmtRaw(best)}</span>
-            <span className="mini-sub">Avg {fmtRaw(avg)}</span>
-            <span className="mini-sub">Latest {fmtRaw(latest)}</span>
-          </div>
+          {singleSeries && (
+            <div className="row" style={{ marginTop: 8 }}>
+              <span className="mini-sub">Best {fmtRaw(best)}</span>
+              <span className="mini-sub">Avg {fmtRaw(avg)}</span>
+              <span className="mini-sub">Latest {fmtRaw(latest)}</span>
+            </div>
+          )}
         </dialog>
       )}
     </div>

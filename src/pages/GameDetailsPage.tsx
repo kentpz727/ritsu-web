@@ -237,27 +237,27 @@ export default function GameDetailsPage() {
       <section>
         {showScore && (
           <SummaryCard title="Score over time" icon="auto_graph">
-            <MetricGraph series={allPlaysSeries} label="Score over time" fixedMetric="score" />
+            <MetricGraph series={allPlaysSeries} label="Score over time" fixedMetric="score" showTrendLine />
           </SummaryCard>
         )}
         {showAccuracy && (
           <SummaryCard title="Accuracy over time" icon="auto_graph">
-            <MetricGraph series={allPlaysSeries} label="Accuracy over time" fixedMetric="accuracy" />
+            <MetricGraph series={allPlaysSeries} label="Accuracy over time" fixedMetric="accuracy" showTrendLine />
           </SummaryCard>
         )}
         {comboSeries.length > 0 && (
           <SummaryCard title="Max Combo Trend" icon="auto_graph">
-            <BreakdownGraph series={comboSeries} label="Max Combo Trend" unit="x" />
+            <BreakdownGraph series={comboSeries} label="Max Combo Trend" unit="x" showTrendLine />
           </SummaryCard>
         )}
         {judgmentSeries.length > 0 && (
           <SummaryCard title="Judgement Breakdown" icon="auto_graph">
-            <BreakdownGraph series={judgmentSeries} label="Judgement Breakdown" />
+            <BreakdownGraph series={judgmentSeries} label="Judgement Breakdown" showTrendLine="dialog" />
           </SummaryCard>
         )}
         {metricSeries.length > 0 && (
           <SummaryCard title="Metric Breakdown" icon="auto_graph">
-            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} allowNormalize={false} />
+            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} allowNormalize={false} showTrendLine="dialog" />
           </SummaryCard>
         )}
       </section>

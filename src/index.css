@@ -229,7 +229,7 @@ a { color: var(--accent); }
 .board-row-link:hover { background: var(--card-soft); }
 .summary-card-head { justify-content: space-between; margin-bottom: 10px; }
 .summary-card-title { display: inline-flex; align-items: center; gap: 8px; }
-.summary-card-title h2 { margin: 0; line-height: 1.2; }
+.card .summary-card-title h2, .summary-card-title h2 { margin: 0; line-height: 1.2; }
 .summary-card-title .m-icon { color: var(--accent); }
 .board-row img, .board-row .thumb {
   width: 60px; height: 60px; border-radius: 10px; border: 1px solid var(--line); object-fit: cover;

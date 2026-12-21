@@ -16,20 +16,30 @@
       rel="stylesheet"
     />
     <script>
-      try {
-        var s = JSON.parse(localStorage.getItem('ritsu_appearance_v1') || 'null');
-        if (s) {
-          var t = s.theme === 'system' ? (matchMedia('(prefers-color-scheme:light)').matches ? 'light' : 'dark') : (s.theme === 'light' ? 'light' : 'dark');
-          document.documentElement.dataset.theme = t;
-          var v = s.resolvedVars && s.resolvedVars[t];
-          if (v) {
-            for (var k in v) {
-              if (Object.prototype.hasOwnProperty.call(v, k)) document.documentElement.style.setProperty(k, v[k]);
+      (function () {
+        var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme:light)');
+        function apply() {
+          try {
+            var s = JSON.parse(localStorage.getItem('ritsu_appearance_v1') || 'null');
+            if (!s) return;
+            var t = s.theme === 'system' ? (mq && mq.matches ? 'light' : 'dark') : (s.theme === 'light' ? 'light' : 'dark');
+            var r = document.documentElement;
+            r.dataset.theme = t;
+            var v = s.resolvedVars && s.resolvedVars[t];
+            if (v) {
+              for (var k in v) {
+                if (Object.prototype.hasOwnProperty.call(v, k)) r.style.setProperty(k, v[k]);
+              }
+            } else if (typeof s.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.accent)) {
+              r.style.setProperty('--accent', t === 'light' && s.accent.toLowerCase() === '#5df3ff' ? '#088395' : s.accent);
             }
-          }
-          if (s.customFavicon) document.querySelector('link[rel="icon"]').href = s.customFavicon;
+            var ic = document.querySelector('link[rel="icon"]');
+            if (ic && s.customFavicon) ic.href = s.customFavicon;
+          } catch (e) {}
         }
-      } catch (e) {}
+        apply();
+        if (mq && mq.addEventListener) mq.addEventListener('change', apply);
+      })();
     </script>
   </head>
   <body>

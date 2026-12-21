@@ -24,6 +24,9 @@ export function EditScoreDialog({
   useEffect(() => {
     const dlg = dialogRef.current;
     if (dlg && !dlg.open) dlg.showModal();
+    return () => {
+      if (dlg?.open) dlg.close();
+    };
   }, []);
   const f = useScoreForm(config ?? null, {
     songTitle: item.score.songTitle,
@@ -66,13 +69,13 @@ export function EditScoreDialog({
       style={{ maxWidth: 640, width: 'calc(100% - 32px)', maxHeight: '90vh', overflowY: 'auto' }}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!saving) onClose();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!saving && e.target === e.currentTarget) onClose();
       }}
     >
-      <h2 style={{ marginTop: 0 }}>Edit score — {item.score.songTitle}</h2>
+      <h2 style={{ marginTop: 0, overflowWrap: 'anywhere' }}>Edit score — {item.score.songTitle}</h2>
       {!config && (
         <p className="muted">
           Game config missing. Saved metrics won’t change.
@@ -80,7 +83,7 @@ export function EditScoreDialog({
       )}
       <ScoreFormFields f={f} errors={errors} config={config ?? null} />
       <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
-        <button className="btn" onClick={onClose}>
+        <button className="btn" disabled={saving} onClick={onClose}>
           Cancel
         </button>
         <button className="btn primary" onClick={() => void save()} disabled={saving}>

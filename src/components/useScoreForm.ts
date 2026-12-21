@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { hasSlot, isAccuracyEnabled, isRankEnabled, type GameConfigData } from '../lib/config/types.ts';
 import { fromLocalInputValue, toLocalInputValue } from '../lib/calc/dates.ts';
 import { calculateAccuracy, parseDifficultySort, universalCombo } from '../lib/calc/scoring.ts';
-import { normalizeLevel, normalizeRank, normalizeScore, normalizeTitle, stripLeadingZeros } from '../lib/ocr/image.ts';
+import { stripLeadingZeros } from '../lib/ocr/image.ts';
 
 export interface ScoreFormState {
   songTitle: string;
@@ -35,7 +35,7 @@ export interface CollectedScore {
 const EMPTY_FORM: ScoreFormState = {
   songTitle: '',
   difficultyName: '',
-  difficultyVal: '1',
+  difficultyVal: '',
   totalScore: '',
   maxCombo: '',
   accuracy: '',
@@ -59,17 +59,22 @@ export function useScoreForm(config: GameConfigData | null, initial?: ScoreFormI
   const showCombo = hasSlot(config, 'comboRect');
   const showAccuracy = isAccuracyEnabled(config);
   const showRank = isRankEnabled(config);
-  // No visible accuracy in the screenshot: derive it from the judgments (only when judgments exist).
-  const computedMode = !!config && !config.useAccuracyOcr && !config.accuracyRect && (config.judgments?.length ?? 0) > 0;
+  const hasNumericJudgments = (config?.judgments ?? []).some((j) => j.type !== 'boolean' && j.type !== 'text');
+  // No visible accuracy in the screenshot (or OCR explicitly off): derive it from judgments when available.
+  const computedMode =
+    !!config && config.useAccuracyOcr !== true && (config.useAccuracyOcr === false || !config.accuracyRect) && hasNumericJudgments;
   const judgmentVals = useMemo(() => {
     const vals: Record<string, number> = {};
-    for (const j of config?.judgments ?? []) vals[j.key] = Number(dyn[j.key]) || 0;
+    for (const j of config?.judgments ?? []) {
+      if (j.type === 'boolean' || j.type === 'text') continue;
+      vals[j.key] = Number(dyn[j.key]) || 0;
+    }
     return vals;
   }, [config, dyn]);
   const computedAccuracy = useMemo(() => {
-    if (!computedMode || !config || !(config.judgments?.length)) return null;
+    if (!computedMode || !config || !hasNumericJudgments) return null;
     return calculateAccuracy(judgmentVals, config);
-  }, [computedMode, config, judgmentVals]);
+  }, [computedMode, config, hasNumericJudgments, judgmentVals]);
   // No combo box on screen: combo falls back to hits (all judgments except miss).
   const comboFallback = !!config && !hasSlot(config, 'comboRect');
   const fallbackCombo = useMemo(() => {
@@ -85,33 +90,37 @@ export function useScoreForm(config: GameConfigData | null, initial?: ScoreFormI
 
   function collect(): { errors: Record<string, string>; collected: CollectedScore | null } {
     const errors: Record<string, string> = {};
-    // Titles carry no symbols and keep the majority script only.
-    const songTitle = normalizeTitle(form.songTitle.trim());
+    // Preserve punctuation, decimals, '+', and mixed scripts on manual/edit saves.
+    const songTitle = form.songTitle.trim().replace(/\s+/g, ' ');
     if (!songTitle) errors.songTitle = 'Song title is required.';
 
-    let difficultyVal = form.difficultyVal;
+    let difficultyVal = '';
     if (showLevel) {
-      difficultyVal = normalizeLevel(form.difficultyVal);
-      if (!difficultyVal) errors.difficultyVal = 'Level must contain a number.';
+      const cleanedLevel = form.difficultyVal.replace(/^\s*lvl?\.?\s*:?\s*/i, '').trim();
+      if (!/[0-9]/.test(cleanedLevel)) errors.difficultyVal = 'Level must contain a number.';
+      else difficultyVal = cleanedLevel;
     }
 
     let totalScore = 0;
     if (showScore) {
-      if (!/[0-9]/.test(form.totalScore)) errors.totalScore = 'Score must contain digits.';
-      else totalScore = Number(normalizeScore(form.totalScore)) || 0;
+      const rawScore = form.totalScore.trim().replace(/,/g, '');
+      if (!/^\d+$/.test(rawScore)) errors.totalScore = 'Score must be a whole number.';
+      else totalScore = Number(stripLeadingZeros(rawScore)) || 0;
     }
 
     let maxCombo = 0;
     if (showCombo && !comboFallback) {
-      if (!/[0-9]/.test(form.maxCombo)) errors.maxCombo = 'Combo must contain digits.';
-      else maxCombo = Number(normalizeScore(form.maxCombo)) || 0;
+      const rawCombo = form.maxCombo.trim().replace(/,/g, '');
+      if (!/^\d+$/.test(rawCombo)) errors.maxCombo = 'Combo must be a whole number.';
+      else maxCombo = Number(stripLeadingZeros(rawCombo)) || 0;
     } else if (comboFallback && fallbackCombo != null) {
       maxCombo = fallbackCombo;
     }
 
     let accuracy = 0;
     if (showAccuracy && !computedMode) {
-      const n = Number(form.accuracy);
+      const rawAcc = form.accuracy.trim();
+      const n = rawAcc === '' ? NaN : Number(rawAcc);
       if (!Number.isFinite(n) || n < 0 || n > 100) errors.accuracy = 'Accuracy must be a number 0–100.';
       else accuracy = n;
     } else if (computedMode && computedAccuracy != null) {
@@ -120,57 +129,75 @@ export function useScoreForm(config: GameConfigData | null, initial?: ScoreFormI
 
     let playRank = '';
     if (showRank) {
-      playRank = normalizeRank(form.playRank);
-      if (!playRank) errors.playRank = 'Rank must be letters (e.g. S, A, B).';
+      const cleanedRank = form.playRank.trim().toUpperCase();
+      if (!cleanedRank || !/^[A-Z0-9+-]+$/.test(cleanedRank) || !/[A-Z]/.test(cleanedRank)) {
+        errors.playRank = 'Rank must include letters (e.g. S, S+, AAA).';
+      } else {
+        playRank = cleanedRank;
+      }
     }
 
-    const playTimestamp = fromLocalInputValue(playedAt);
-    if (playTimestamp == null) errors.playedAt = 'Pick a valid date and time.';
+    const parsedTs = fromLocalInputValue(playedAt);
+    if (parsedTs == null) errors.playedAt = 'Pick a valid date and time.';
+    // Keep exact seconds/ms on Edit when the user did not alter the datetime-local minute.
+    const playTimestamp =
+      parsedTs != null && initial?.playedAt != null && toLocalInputValue(initial.playedAt) === playedAt
+        ? initial.playedAt
+        : parsedTs;
 
     const details: Array<{ key: string; value: string; category: string }> = [];
     if (config) {
-      const checkNumeric = (key: string, label: string, raw: string): string | null => {
+      const checkNumeric = (key: string, label: string, raw: string, integerOnly: boolean): string | null => {
         const t = raw.trim();
         if (t === '') return null;
-        if (!/^[0-9.]+$/.test(t) || !Number.isFinite(Number(t))) {
+        if (integerOnly) {
+          if (!/^\d+$/.test(t) || !Number.isFinite(Number(t))) {
+            errors[`dyn:${key}`] = `${label} must be a whole number.`;
+            return null;
+          }
+          return stripLeadingZeros(t);
+        }
+        if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(t) || !Number.isFinite(Number(t))) {
           errors[`dyn:${key}`] = `${label} must be a number.`;
           return null;
         }
-        return stripLeadingZeros(t);
+        const neg = t.startsWith('-');
+        const abs = stripLeadingZeros(neg ? t.slice(1) : t);
+        return neg && abs !== '0' ? `-${abs}` : abs;
       };
       for (const f of config.judgments ?? []) {
         const v = (dyn[f.key] ?? '').trim();
         if (!v) continue;
         if (f.type === 'boolean') {
-          details.push({ key: f.key, value: v === 'true' ? 'true' : 'false', category: 'Judgment' });
+          details.push({ key: f.key, value: v.toLowerCase() === 'true' ? 'true' : 'false', category: 'Judgment' });
           continue;
         }
         if (f.type === 'text') {
           details.push({ key: f.key, value: v, category: 'Judgment' });
           continue;
         }
-        const cleaned = checkNumeric(f.key, f.label, v);
+        const cleaned = checkNumeric(f.key, f.label, v, true);
         if (cleaned) details.push({ key: f.key, value: cleaned, category: 'Judgment' });
       }
       for (const f of config.metrics ?? []) {
         const v = (dyn[f.key] ?? '').trim();
         if (!v) continue;
         if (f.type === 'boolean') {
-          details.push({ key: f.key, value: v === 'true' ? 'true' : 'false', category: 'Metric' });
+          details.push({ key: f.key, value: v.toLowerCase() === 'true' ? 'true' : 'false', category: 'Metric' });
           continue;
         }
         if (f.type === 'text') details.push({ key: f.key, value: v, category: 'Metric' });
         else {
-          const cleaned = checkNumeric(f.key, f.label, v);
+          const cleaned = checkNumeric(f.key, f.label, v, false);
           if (cleaned) details.push({ key: f.key, value: cleaned, category: 'Metric' });
         }
       }
       for (const f of config.misc ?? []) {
         const v = (dyn[f.key] ?? '').trim();
         if (!v) continue;
-        if (f.type === 'boolean') details.push({ key: f.key, value: v === 'true' ? 'true' : 'false', category: 'Misc' });
+        if (f.type === 'boolean') details.push({ key: f.key, value: v.toLowerCase() === 'true' ? 'true' : 'false', category: 'Misc' });
         else if (f.type === 'number') {
-          const cleaned = checkNumeric(f.key, f.label, v);
+          const cleaned = checkNumeric(f.key, f.label, v, false);
           if (cleaned) details.push({ key: f.key, value: cleaned, category: 'Misc' });
         } else details.push({ key: f.key, value: v, category: 'Misc' });
       }
@@ -183,8 +210,7 @@ export function useScoreForm(config: GameConfigData | null, initial?: ScoreFormI
         songTitle,
         difficultyName: form.difficultyName.trim() || 'Unknown',
         difficultyVal,
-        // Sort from the TYPED text so "14+" keeps Android's 0.5 bonus.
-        difficultySortValue: parseDifficultySort(form.difficultyVal),
+        difficultySortValue: showLevel ? parseDifficultySort(difficultyVal) : 0,
         totalScore,
         maxCombo,
         accuracy,

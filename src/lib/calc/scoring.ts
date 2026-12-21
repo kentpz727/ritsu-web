@@ -12,7 +12,7 @@ import type { ConfigField, GameConfigData } from '../config/types.ts';
  * an OCR'd accuracy (accuracy box set) always wins over this at the call site.
  */
 export function calculateAccuracy(counts: Record<string, number>, config: GameConfigData): number {
-  const judgments = config.judgments ?? [];
+  const judgments = (config.judgments ?? []).filter((j) => j.type !== 'boolean' && j.type !== 'text');
   let num = 0;
   let den = 0;
   for (const j of judgments) {
@@ -26,7 +26,9 @@ export function calculateAccuracy(counts: Record<string, number>, config: GameCo
 }
 
 export function totalNotes(counts: Record<string, number>, config: GameConfigData): number {
-  return (config.judgments ?? []).reduce((s, j) => s + (counts[j.key] ?? 0), 0);
+  return (config.judgments ?? [])
+    .filter((j) => j.type !== 'boolean' && j.type !== 'text')
+    .reduce((s, j) => s + (counts[j.key] ?? 0), 0);
 }
 
 /**
@@ -49,6 +51,7 @@ export function isMissField(f: ConfigField): boolean {
 export function universalCombo(config: GameConfigData, values: Record<string, number>): number {
   let hits = 0;
   for (const j of config.judgments ?? []) {
+    if (j.type === 'boolean' || j.type === 'text') continue;
     if (!isMissField(j)) hits += Number(values[j.key]) || 0;
   }
   return hits;

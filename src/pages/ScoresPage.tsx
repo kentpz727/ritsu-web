@@ -21,6 +21,13 @@ function sortLabel(s: ScoreSort): string {
   return SORT_OPTIONS.find((o) => o.value === s)?.label ?? s;
 }
 
+const RANK_ORDER = ['SSS+', 'SSS', 'SS+', 'SS', 'S+', 'S', 'AAA+', 'AAA', 'AA+', 'AA', 'A+', 'A', 'B+', 'B', 'C', 'D', 'E', 'F'];
+function rankWeight(r: string | undefined): number {
+  if (!r) return -1;
+  const idx = RANK_ORDER.indexOf(r.trim().toUpperCase());
+  return idx >= 0 ? RANK_ORDER.length - idx : 0;
+}
+
 // Keep this in step with the stacked layout breakpoint in index.css.
 const compactQuery = '(max-width: 1000px)';
 function subscribeCompact(onChange: () => void) {
@@ -58,44 +65,54 @@ export default function ScoresPage() {
   const [draftRank, setDraftRank] = useState('');
   const [draftMinAcc, setDraftMinAcc] = useState('');
   const [selectedId, setSelectedId] = useState<number | undefined>();
+  const [missingDeepLinkId, setMissingDeepLinkId] = useState<number | null>(null);
   const [page, setPage] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const filterDialogRef = useRef<HTMLDialogElement>(null);
   const returnTo = useRef<{ y: number; card: HTMLButtonElement } | null>(null);
+  const handledParamRef = useRef<number | null>(null);
 
-  // A filter change makes the old page index meaningless.
-  useEffect(() => setPage(0), [q, sort, asc, filterGames, filterDiff, filterRank, minAcc]);
+  // A filter change makes the old page index and saved return scroll meaningless.
+  useEffect(() => {
+    setPage(0);
+    returnTo.current = null;
+  }, [q, sort, asc, filterGames, filterDiff, filterRank, minAcc]);
 
   const gameOptions = useMemo(() => [...new Set((all ?? []).map((f) => f.gameName))].sort(), [all]);
   const diffOptions = useMemo(() => [...new Set((all ?? []).map((f) => f.score.difficultyName).filter(Boolean))].sort(), [all]);
   const rankOptions = useMemo(() => [...new Set((all ?? []).map((f) => f.score.playRank).filter(Boolean))].sort(), [all]);
+  const activeDiff = diffOptions.includes(filterDiff) ? filterDiff : '';
+  const activeRank = rankOptions.includes(filterRank) ? filterRank : '';
   const hasCustomSort = sort !== 'PLAY' || asc;
   const activeFilterCount =
-    filterGames.length + (filterDiff ? 1 : 0) + (filterRank ? 1 : 0) + (minAcc ? 1 : 0) + (hasCustomSort ? 1 : 0);
+    filterGames.length + (activeDiff ? 1 : 0) + (activeRank ? 1 : 0) + (minAcc ? 1 : 0) + (hasCustomSort ? 1 : 0);
 
   function openFilterDialog() {
     setDraftSort(sort);
     setDraftAsc(asc);
     setDraftGames(filterGames);
-    setDraftDiff(filterDiff);
-    setDraftRank(filterRank);
+    setDraftDiff(activeDiff);
+    setDraftRank(activeRank);
     setDraftMinAcc(minAcc);
     filterDialogRef.current?.showModal();
   }
 
   function applyFilterDialog() {
+    const trimmedAcc = draftMinAcc.trim();
+    const accNum = trimmedAcc === '' ? NaN : Number(trimmedAcc);
+    const cleanMinAcc = Number.isFinite(accNum) ? String(Math.max(0, Math.min(100, accNum))) : '';
     setSort(draftSort);
     setAsc(draftAsc);
     setFilterGames(draftGames);
     setFilterDiff(draftDiff);
     setFilterRank(draftRank);
-    setMinAcc(draftMinAcc);
+    setMinAcc(cleanMinAcc);
     filterDialogRef.current?.close();
   }
 
-  function resetAllFilters() {
-    setQ('');
+  function resetSortAndFilters(clearQuery = false) {
+    if (clearQuery) setQ('');
     setSort('PLAY');
     setAsc(false);
     setFilterGames([]);
@@ -106,51 +123,73 @@ export default function ScoresPage() {
 
   const filtered = useMemo(() => {
     const minAccNum = minAcc === '' ? null : Number(minAcc);
-    let list = (all ?? []).filter(
-      (f) =>
-        (filterGames.length === 0 || filterGames.includes(f.gameName)) &&
-        (filterDiff === '' || f.score.difficultyName === filterDiff) &&
-        (filterRank === '' || f.score.playRank === filterRank) &&
-        (minAccNum === null || !Number.isFinite(minAccNum) || f.score.accuracy >= minAccNum) &&
-        (q === '' ||
-          f.score.songTitle.toLowerCase().includes(q.toLowerCase()) ||
-          f.gameName.toLowerCase().includes(q.toLowerCase())),
-    );
-    list = [...list].sort((a, b) => {
-      if (sort === 'SCORE') return b.score.totalScore - a.score.totalScore;
-      if (sort === 'ACCURACY') return b.score.accuracy - a.score.accuracy;
-      if (sort === 'COMBO') return b.score.maxCombo - a.score.maxCombo;
-      if (sort === 'RANK') return (b.score.playRank || '').localeCompare(a.score.playRank || '');
-      if (sort === 'IMPORT') return b.score.importTimestamp - a.score.importTimestamp;
-      return b.score.playTimestamp - a.score.playTimestamp;
-    });
-    // Android ScoreScreen parity: every sort key runs ascending and descending.
-    if (asc) list.reverse();
-    return list;
-  }, [all, q, sort, asc, filterGames, filterDiff, filterRank, minAcc]);
+    const dir = asc ? -1 : 1;
+    return (all ?? [])
+      .filter(
+        (f) =>
+          (filterGames.length === 0 || filterGames.includes(f.gameName)) &&
+          (activeDiff === '' || f.score.difficultyName === activeDiff) &&
+          (activeRank === '' || f.score.playRank === activeRank) &&
+          (minAccNum === null || !Number.isFinite(minAccNum) || f.score.accuracy >= minAccNum) &&
+          (q === '' ||
+            f.score.songTitle.toLowerCase().includes(q.toLowerCase()) ||
+            f.gameName.toLowerCase().includes(q.toLowerCase())),
+      )
+      .sort((a, b) => {
+        let cmp: number;
+        if (sort === 'SCORE') cmp = b.score.totalScore - a.score.totalScore;
+        else if (sort === 'ACCURACY') cmp = b.score.accuracy - a.score.accuracy;
+        else if (sort === 'COMBO') cmp = b.score.maxCombo - a.score.maxCombo;
+        else if (sort === 'RANK') {
+          const wa = rankWeight(a.score.playRank);
+          const wb = rankWeight(b.score.playRank);
+          cmp = wb !== wa ? wb - wa : (a.score.playRank || '').localeCompare(b.score.playRank || '');
+        } else if (sort === 'IMPORT') cmp = b.score.importTimestamp - a.score.importTimestamp;
+        else cmp = b.score.playTimestamp - a.score.playTimestamp;
+        if (cmp !== 0) return cmp * dir;
+        return b.score.playTimestamp - a.score.playTimestamp;
+      });
+  }, [all, q, sort, asc, filterGames, activeDiff, activeRank, minAcc]);
 
   // P-08: render at most one page of rows; the shared snapshot holds the rest.
   const visible = useMemo(() => pageSlice(filtered, page), [filtered, page]);
   const currentPage = clampPage(page, filtered.length);
   const [rangeFrom, rangeTo] = pageRange(currentPage, filtered.length);
-  // Support deep-linking via `/?score=<id>` from graphs and other pages.
+
+  // Consume deep-link `/?score=<id>` once when it arrives instead of hijacking later clicks/filters.
   useEffect(() => {
-    if (scoreParamId === null || !all) return;
+    if (scoreParamId === null) {
+      handledParamRef.current = null;
+      return;
+    }
+    if (!all || handledParamRef.current === scoreParamId) return;
+    handledParamRef.current = scoreParamId;
+    const exists = all.some((f) => f.score.id === scoreParamId);
+    if (!exists) {
+      setMissingDeepLinkId(scoreParamId);
+      setSelectedId(undefined);
+      if (!compact) setSearchParams({}, { replace: true });
+      return;
+    }
+    setMissingDeepLinkId(null);
     setSelectedId(scoreParamId);
     const idx = filtered.findIndex((f) => f.score.id === scoreParamId);
     if (idx >= 0) setPage(Math.floor(idx / SCORE_PAGE_SIZE));
-  }, [scoreParamId, all, filtered]);
+    if (!compact) setSearchParams({}, { replace: true });
+  }, [scoreParamId, all, filtered, compact, setSearchParams]);
 
   const selected = openId === null
-    ? visible.find((f) => f.score.id === selectedId)
-      ?? (selectedId != null ? all?.find((f) => f.score.id === selectedId) : undefined)
-      ?? visible[0]
+    ? missingDeepLinkId !== null
+      ? undefined
+      : visible.find((f) => f.score.id === selectedId)
+        ?? (selectedId != null && filtered.length > 0 ? all?.find((f) => f.score.id === selectedId) : undefined)
+        ?? visible[0]
     : all?.find((f) => f.score.id === openId);
 
   // The list keeps its own scroll position; a new page or filter starts at the top.
   useEffect(() => {
     listRef.current?.scrollTo({ top: 0 });
-  }, [currentPage, q, sort, asc, filterGames, filterDiff, filterRank, minAcc]);
+  }, [currentPage, q, sort, asc, filterGames, activeDiff, activeRank, minAcc]);
 
   useLayoutEffect(() => {
     if (openId !== null) {
@@ -163,8 +202,18 @@ export default function ScoresPage() {
     }
   }, [openId, compact]);
 
+  function closeMobileDetail() {
+    if (scoreParamId !== null && typeof mobileId !== 'number') {
+      setSearchParams({}, { replace: true });
+    } else {
+      nav(-1);
+    }
+  }
+
   function selectScore(id: number | undefined, card: HTMLButtonElement) {
+    setMissingDeepLinkId(null);
     setSelectedId(id);
+    if (scoreParamId !== null) setSearchParams({}, { replace: true });
     if (!compact || id == null) return;
     returnTo.current = { y: window.scrollY, card };
     nav('.', { state: { mobileScoreId: id } });
@@ -193,8 +242,15 @@ export default function ScoresPage() {
   }, [all, selected]);
 
   function handleSelectChartScore(id: number) {
+    setMissingDeepLinkId(null);
     setSelectedId(id);
-    if (compact) nav('.', { replace: true, state: { mobileScoreId: id } });
+    if (!compact) return;
+    if (scoreParamId !== null && typeof mobileId !== 'number') {
+      handledParamRef.current = id;
+      setSearchParams({ score: String(id) }, { replace: true });
+    } else {
+      nav('.', { replace: true, state: { mobileScoreId: id } });
+    }
   }
 
   return (
@@ -226,10 +282,10 @@ export default function ScoresPage() {
             {filterGames.map((g) => (
               <span key={g} className="ach-pill" style={{ fontSize: 11, padding: '1px 8px' }}>{g}</span>
             ))}
-            {filterDiff && <span className="ach-pill" style={{ fontSize: 11, padding: '1px 8px' }}>{filterDiff}</span>}
-            {filterRank && <span className="rank-pill">{filterRank}</span>}
+            {activeDiff && <span className="ach-pill" style={{ fontSize: 11, padding: '1px 8px' }}>{activeDiff}</span>}
+            {activeRank && <span className="rank-pill">{activeRank}</span>}
             {minAcc && <span className="ach-pill" style={{ fontSize: 11, padding: '1px 8px' }}>≥ {minAcc}%</span>}
-            <button className="more-link" style={{ padding: '1px 8px', marginLeft: 'auto' }} onClick={resetAllFilters}>
+            <button className="more-link" style={{ padding: '1px 8px', marginLeft: 'auto' }} onClick={() => resetSortAndFilters(false)}>
               Reset
             </button>
           </div>
@@ -262,7 +318,7 @@ export default function ScoresPage() {
                     </Link>
                   )
                 ) : (
-                  <button className="btn" onClick={resetAllFilters}>
+                  <button className="btn" onClick={() => resetSortAndFilters(true)}>
                     Clear filters
                   </button>
                 )
@@ -288,22 +344,12 @@ export default function ScoresPage() {
           </div>
         )}
       </section>
-      {(!compact || openId !== null) && (selected || openId !== null) && (
+      {(!compact || openId !== null) && (selected || openId !== null || missingDeepLinkId !== null) && (
         <>
           <div className="divider" />
           <section>
             {openId !== null && (
-              <button
-                className="btn"
-                ref={backRef}
-                onClick={() => {
-                  if (scoreParamId !== null && typeof mobileId !== 'number') {
-                    setSearchParams({}, { replace: true });
-                  } else {
-                    nav(-1);
-                  }
-                }}
-              >
+              <button className="btn" ref={backRef} onClick={closeMobileDetail}>
                 <MaterialIcon name="arrow_back" size={16} />
                 <span>Back to scores</span>
               </button>
@@ -319,7 +365,9 @@ export default function ScoresPage() {
                   onSelectScore={handleSelectChartScore}
                   onDeleted={() => {
                     setSelectedId(undefined);
-                    if (openId !== null) nav(-1);
+                    setMissingDeepLinkId(null);
+                    if (openId !== null) closeMobileDetail();
+                    else if (scoreParamId !== null) setSearchParams({}, { replace: true });
                   }}
                 />
                 <div className="row" style={{ marginTop: 16 }}>

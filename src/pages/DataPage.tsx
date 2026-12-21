@@ -24,8 +24,21 @@ function toDateInputValue(ts: number): string {
 function parseDateInput(s: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(d.getTime()) ? null : d;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const d = new Date(y, mo, day);
+  return d.getFullYear() === y && d.getMonth() === mo && d.getDate() === day ? d : null;
+}
+
+function addLocalDays(d: Date, days: number): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+}
+
+function dayDiffFromStart(start: Date, ts: number): number {
+  const d = new Date(ts);
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((midnight.getTime() - start.getTime()) / 864e5);
 }
 
 function isoWeekOf(d: Date): { year: number; week: number } {
@@ -127,8 +140,10 @@ export default function DataPage() {
     }
     if (mode === 'day') {
       const p = parseDateInput(dayStr) ?? new Date();
-      const start = new Date(p.getFullYear(), p.getMonth(), p.getDate()).getTime();
-      const list = filteredAll.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < start + 864e5);
+      const startDay = new Date(p.getFullYear(), p.getMonth(), p.getDate());
+      const start = startDay.getTime();
+      const end = addLocalDays(startDay, 1).getTime();
+      const list = filteredAll.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < end);
       const values = new Array<number>(8).fill(0);
       for (const f of list) values[Math.min(7, Math.floor(new Date(f.score.playTimestamp).getHours() / 3))]++;
       return {
@@ -141,15 +156,16 @@ export default function DataPage() {
     if (mode === 'week') {
       const mon = mondayOfWeekInput(weekStr) ?? startOfWeekMonday(new Date());
       const start = mon.getTime();
-      const list = filteredAll.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < start + 7 * 864e5);
+      const end = addLocalDays(mon, 7).getTime();
+      const list = filteredAll.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < end);
       const values = new Array<number>(7).fill(0);
       const labels: string[] = [];
       for (let i = 0; i < 7; i++) {
-        const d = new Date(start + i * 864e5);
+        const d = addLocalDays(mon, i);
         labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
       }
       for (const f of list) {
-        values[Math.min(6, Math.max(0, Math.floor((f.score.playTimestamp - start) / 864e5)))]++;
+        values[Math.min(6, Math.max(0, dayDiffFromStart(mon, f.score.playTimestamp)))]++;
       }
       return {
         list, labels, values, caption: 'Days',
@@ -166,18 +182,19 @@ export default function DataPage() {
     if (mode === 'range') {
       const a = parseDateInput(fromStr) ?? new Date();
       const b = parseDateInput(toStr) ?? new Date();
-      const dayA = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime();
-      const dayB = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime();
-      const sa = Math.min(dayA, dayB);
-      const sb = Math.max(dayA, dayB);
+      const dayA = new Date(a.getFullYear(), a.getMonth(), a.getDate());
+      const dayB = new Date(b.getFullYear(), b.getMonth(), b.getDate());
+      const startDay = dayA.getTime() <= dayB.getTime() ? dayA : dayB;
+      const endDay = dayA.getTime() <= dayB.getTime() ? dayB : dayA;
+      const sa = startDay.getTime();
       // Clamp absurd spans to a year; long spans bucket weekly so bars stay readable.
-      let spanDays = Math.round((sb - sa) / 864e5) + 1;
+      let spanDays = Math.round((endDay.getTime() - sa) / 864e5) + 1;
       let clamped = false;
       if (spanDays > 370) {
         spanDays = 370;
         clamped = true;
       }
-      const end = sa + spanDays * 864e5;
+      const end = addLocalDays(startDay, spanDays).getTime();
       const list = filteredAll.filter((f) => f.score.playTimestamp >= sa && f.score.playTimestamp < end);
       let labels: string[];
       let values: number[];
@@ -186,11 +203,11 @@ export default function DataPage() {
         labels = [];
         values = new Array<number>(spanDays).fill(0);
         for (let i = 0; i < spanDays; i++) {
-          const d = new Date(sa + i * 864e5);
+          const d = addLocalDays(startDay, i);
           labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
         }
         for (const f of list) {
-          values[Math.min(spanDays - 1, Math.max(0, Math.floor((f.score.playTimestamp - sa) / 864e5)))]++;
+          values[Math.min(spanDays - 1, Math.max(0, dayDiffFromStart(startDay, f.score.playTimestamp)))]++;
         }
         caption = 'Days';
       } else {
@@ -198,11 +215,11 @@ export default function DataPage() {
         labels = [];
         values = new Array<number>(n).fill(0);
         for (let i = 0; i < n; i++) {
-          const d = new Date(sa + i * 7 * 864e5);
+          const d = addLocalDays(startDay, i * 7);
           labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
         }
         for (const f of list) {
-          values[Math.min(n - 1, Math.max(0, Math.floor((f.score.playTimestamp - sa) / (7 * 864e5))))]++;
+          values[Math.min(n - 1, Math.max(0, Math.floor(dayDiffFromStart(startDay, f.score.playTimestamp) / 7)))]++;
         }
         caption = 'Weeks';
       }
@@ -307,25 +324,41 @@ export default function DataPage() {
     return scored.sort((a, b) => b.v - a.v).map((s) => s.f);
   }, [period, configMap, scoreSort]);
 
+  const hasTrendAccuracy = useMemo(
+    () =>
+      period.list.some((f) => {
+        const cfg = configMap?.get(f.score.configId);
+        return cfg ? isAccuracyEnabled(cfg) : true;
+      }),
+    [period, configMap],
+  );
   const hasTrendCombo = useMemo(
     () =>
       period.list.some((f) => {
         const cfg = configMap?.get(f.score.configId);
-        return cfg ? hasSlot(cfg, 'comboRect') : f.score.maxCombo > 0;
+        const hasJudgments = (cfg?.judgments ?? []).some((j) => j.type !== 'boolean' && j.type !== 'text');
+        return cfg ? hasSlot(cfg, 'comboRect') || hasJudgments : f.score.maxCombo > 0;
       }),
     [period, configMap],
   );
-  const activeTrend = trendMetric === 'COMBO' && hasTrendCombo ? 'COMBO' : 'ACCURACY';
+  const activeTrend =
+    trendMetric === 'COMBO' && hasTrendCombo
+      ? 'COMBO'
+      : hasTrendAccuracy || !hasTrendCombo
+        ? 'ACCURACY'
+        : 'COMBO';
 
   // Single chronological series across all plays (same behavior as Max Combo Trend).
   const trendSeries = useMemo<BreakdownSeries[]>(() => {
     const pts = period.list.flatMap((f) => {
       const cfg = configMap?.get(f.score.configId);
-      const dn = f.score.difficultyName.trim();
-      const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', f.score.difficultyVal.trim()].filter(Boolean).join(' ');
+      const dn = !isSentinelDiffName(f.score.difficultyName) ? f.score.difficultyName.trim() : '';
+      const dv = !isSentinelLevel(f.score.difficultyVal) ? f.score.difficultyVal.trim() : '';
+      const diff = [dn, dv].filter(Boolean).join(' ');
       const label = `${f.gameName} · ${diff ? `${f.score.songTitle} [${diff}]` : f.score.songTitle}`;
       if (activeTrend === 'COMBO') {
-        if (cfg && !hasSlot(cfg, 'comboRect')) return [];
+        const hasJudgments = (cfg?.judgments ?? []).some((j) => j.type !== 'boolean' && j.type !== 'text');
+        if (cfg && !hasSlot(cfg, 'comboRect') && !hasJudgments) return [];
         const total = totalNotesForScore(cfg, f.details);
         return [
           {
@@ -364,11 +397,21 @@ export default function DataPage() {
 
   const periodLabel = useMemo(() => {
     if (mode === 'all') return 'All time';
-    if (mode === 'day') return dayStr;
-    if (mode === 'week') return weekStr;
+    if (mode === 'day') {
+      const p = parseDateInput(dayStr) ?? new Date();
+      return toDateInputValue(p.getTime());
+    }
+    if (mode === 'week') {
+      const mon = mondayOfWeekInput(weekStr);
+      return mon ? toWeekInputValue(mon) : toWeekInputValue(new Date());
+    }
     if (mode === 'month') return monthLabel(new Date(`${month}-02T12:00:00`).getTime());
     if (mode === 'year') return String(year);
-    return `${fromStr} → ${toStr}`;
+    const a = parseDateInput(fromStr) ?? new Date();
+    const b = parseDateInput(toStr) ?? new Date();
+    const lo = a.getTime() <= b.getTime() ? a : b;
+    const hi = a.getTime() <= b.getTime() ? b : a;
+    return `${toDateInputValue(lo.getTime())} → ${toDateInputValue(hi.getTime())}`;
   }, [mode, dayStr, weekStr, month, year, fromStr, toStr]);
 
   async function openSummaryPreview(nextMode: SummaryExportMode = exportMode) {
@@ -392,8 +435,8 @@ export default function DataPage() {
           const showDiffName = hasSlot(cfg, 'difficultyNameRect');
           const showLevel = hasSlot(cfg, 'difficultyValRect');
           const diffName = f.score.difficultyName.trim();
-          const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
-          const diffVal = f.score.difficultyVal.trim();
+          const hasDiffName = showDiffName && !isSentinelDiffName(f.score.difficultyName);
+          const diffVal = !isSentinelLevel(f.score.difficultyVal) ? f.score.difficultyVal.trim() : '';
           const subtitle = [
             f.gameName,
             showLevel && diffVal ? diffVal : null,
@@ -481,7 +524,7 @@ export default function DataPage() {
         )}
         {mode === 'month' && (
           <select className="input" style={{ maxWidth: 264 }} value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
-            {[monthKey(Date.now()), ...months.filter((m) => m !== monthKey(Date.now()))].map((m) => (
+            {[...new Set([monthKey(Date.now()), month, ...months])].map((m) => (
               <option key={m} value={m}>{monthLabel(new Date(`${m}-02T12:00:00`).getTime())}</option>
             ))}
           </select>
@@ -508,6 +551,11 @@ export default function DataPage() {
           <span>Share</span>
         </button>
       </div>
+      {period.clamped && (
+        <p className="muted" role="status" style={{ marginTop: -4, marginBottom: 12, fontSize: 12 }}>
+          Range clamped to the first 370 days across all Data cards and graphs.
+        </p>
+      )}
 
       <div className="split split-even">
         <section>

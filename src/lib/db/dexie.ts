@@ -255,6 +255,19 @@ export async function updateFullScore(
     if (k in clean) clean[k] = finiteOr(clean[k], k === 'playTimestamp' ? Date.now() : 0);
   }
   await db.transaction('rw', db.generic_scores, db.score_details, async () => {
+    const cur = await db.generic_scores.get(id);
+    if (cur) {
+      const nextSong = typeof clean.songTitle === 'string' ? clean.songTitle : cur.songTitle;
+      const nextDiffName = typeof clean.difficultyName === 'string' ? clean.difficultyName : cur.difficultyName;
+      const nextDiffVal = typeof clean.difficultyVal === 'string' ? clean.difficultyVal : cur.difficultyVal;
+      const nextPlayTs = typeof clean.playTimestamp === 'number' ? clean.playTimestamp : cur.playTimestamp;
+      const dup = await db.generic_scores
+        .where('[configId+songTitle+difficultyName+difficultyVal]')
+        .equals([cur.configId, nextSong, nextDiffName, nextDiffVal])
+        .filter((row) => row.id !== id && row.playTimestamp === nextPlayTs)
+        .first();
+      if (dup) throw new Error('Another play already exists for this chart at the same play time.');
+    }
     await db.generic_scores.update(id, clean);
     await db.score_details.where('scoreId').equals(id).delete();
     if (details.length > 0) {

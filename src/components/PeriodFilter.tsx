@@ -22,13 +22,29 @@ function todayStr() {
 }
 
 function currentWeekStr() {
-  const d = new Date();
-  const target = new Date(d.getTime());
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const dayNr = (d.getDay() + 6) % 7;
   target.setDate(target.getDate() - dayNr + 3);
   const jan4 = new Date(target.getFullYear(), 0, 4);
   const weekNo = 1 + Math.round(((target.getTime() - jan4.getTime()) / 864e5 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
   return `${target.getFullYear()}-W${pad2(weekNo)}`;
+}
+
+function parseLocalDay(s: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const d = new Date(y, mo, day);
+  if (d.getFullYear() !== y || d.getMonth() !== mo || d.getDate() !== day) return null;
+  return d;
+}
+
+function addDays(d: Date, days: number): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
 }
 
 export function initialDetailPeriod(): DetailPeriodState {
@@ -44,27 +60,36 @@ export function initialDetailPeriod(): DetailPeriodState {
   };
 }
 
-function weekStartMs(weekStr: string): number {
+function weekStartDate(weekStr: string): Date | null {
   const m = /^(\d{4})-W(\d{2})$/.exec(weekStr);
-  if (!m) return Date.now();
-  const jan4 = new Date(Number(m[1]), 0, 4);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const week = Number(m[2]);
+  if (week < 1 || week > 53) return null;
+  const jan4 = new Date(year, 0, 4);
   const jan4Day = (jan4.getDay() + 6) % 7;
-  const mon1 = new Date(Number(m[1]), 0, 4 - jan4Day);
-  return mon1.getTime() + (Number(m[2]) - 1) * 7 * 864e5;
+  return new Date(year, 0, 4 - jan4Day + (week - 1) * 7);
 }
 
 export function filterScoresByPeriod(rows: FullScore[], state: DetailPeriodState): FullScore[] {
   if (state.mode === 'all') return rows;
   if (state.mode === 'day') {
-    const start = new Date(`${state.day}T00:00:00`).getTime();
-    return rows.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < start + 864e5);
+    const start = parseLocalDay(state.day);
+    if (!start) return [];
+    const startMs = start.getTime();
+    const endMs = addDays(start, 1).getTime();
+    return rows.filter((f) => f.score.playTimestamp >= startMs && f.score.playTimestamp < endMs);
   }
   if (state.mode === 'week') {
-    const start = weekStartMs(state.week);
-    return rows.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < start + 7 * 864e5);
+    const start = weekStartDate(state.week);
+    if (!start) return [];
+    const startMs = start.getTime();
+    const endMs = addDays(start, 7).getTime();
+    return rows.filter((f) => f.score.playTimestamp >= startMs && f.score.playTimestamp < endMs);
   }
   if (state.mode === 'month') {
     const key = state.month;
+    if (!/^\d{4}-\d{2}$/.test(key)) return [];
     return rows.filter((f) => {
       const d = new Date(f.score.playTimestamp);
       return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}` === key;
@@ -73,9 +98,14 @@ export function filterScoresByPeriod(rows: FullScore[], state: DetailPeriodState
   if (state.mode === 'year') {
     return rows.filter((f) => new Date(f.score.playTimestamp).getFullYear() === state.year);
   }
-  const sa = new Date(`${state.from}T00:00:00`).getTime();
-  const end = new Date(`${state.to}T00:00:00`).getTime() + 864e5;
-  return rows.filter((f) => f.score.playTimestamp >= sa && f.score.playTimestamp < end);
+  const a = parseLocalDay(state.from);
+  const b = parseLocalDay(state.to);
+  if (!a || !b) return [];
+  const lo = a.getTime() <= b.getTime() ? a : b;
+  const hi = a.getTime() <= b.getTime() ? b : a;
+  const startMs = lo.getTime();
+  const endMs = addDays(hi, 1).getTime();
+  return rows.filter((f) => f.score.playTimestamp >= startMs && f.score.playTimestamp < endMs);
 }
 
 export function PeriodFilterBar({

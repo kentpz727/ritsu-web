@@ -94,12 +94,15 @@ export function hasSlot(cfg: GameConfigData | null | undefined, key: string): bo
 
 export function isRankEnabled(cfg: GameConfigData | null | undefined): boolean {
   if (!cfg) return true;
+  if (cfg.useRankOcr === false) return false;
   return cfg.useRankOcr === true || cfg.rankRect != null;
 }
 
 export function isAccuracyEnabled(cfg: GameConfigData | null | undefined): boolean {
   if (!cfg) return true;
-  return cfg.useAccuracyOcr === true || cfg.accuracyRect != null || (cfg.judgments?.length ?? 0) > 0;
+  const hasJudgments = (cfg.judgments ?? []).some((j) => j.type !== 'boolean' && j.type !== 'text');
+  if (cfg.useAccuracyOcr === false) return hasJudgments;
+  return cfg.useAccuracyOcr === true || cfg.accuracyRect != null || hasJudgments;
 }
 
 export interface VisibleDetail {

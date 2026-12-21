@@ -153,10 +153,13 @@ export async function readConfigBoxes(
   const candidates = opts.candidates ?? { titles: [], difficulties: [], ranks: [...GENERIC_RANKS] };
   const engine: OcrEngineSpec = opts.engine ?? { type: 'tesseract', lang: 'eng' };
 
+  const useRankBox = !!cfg.rankRect && cfg.useRankOcr !== false;
+  const useAccBox = !!cfg.accuracyRect && cfg.useAccuracyOcr !== false;
+
   const readable =
     (cfg.titleRect ? 1 : 0) + (cfg.scoreRect ? 1 : 0) + (cfg.comboRect ? 1 : 0) +
-    (cfg.accuracyRect ? 1 : 0) + (cfg.difficultyNameRect ? 1 : 0) +
-    (cfg.difficultyValRect ? 1 : 0) + (cfg.rankRect ? 1 : 0) +
+    (useAccBox ? 1 : 0) + (cfg.difficultyNameRect ? 1 : 0) +
+    (cfg.difficultyValRect ? 1 : 0) + (useRankBox ? 1 : 0) +
     [...(cfg.judgments ?? []), ...(cfg.metrics ?? []), ...(cfg.misc ?? [])].filter((x) => x.ocrRect).length;
 
   const step = (label: string) => {
@@ -211,14 +214,17 @@ export async function readConfigBoxes(
   }
 
   const scoreRaw = cfg.scoreRect
-    ? await ocrField(cfg.scoreRect, 'number', 'Score', (v) => asNum(v) != null)
+    ? await ocrField(cfg.scoreRect, 'number', 'Score', (v) => {
+        const n = asNum(v);
+        return n != null && n >= 0;
+      })
     : null;
   if (!cfg.scoreRect) fields.push({ label: 'Score', box: '—', raw: '', value: '0 (no box)', ok: true, auto: true });
-  // Scores ignore a leading zero: "0123" reads as 123.
-  const scoreDigits = scoreRaw != null ? normalizeScore(scoreRaw) : '0';
+  // Truncate parsed number before digit normalization so "100.5" never turns into "1005".
+  const totalScore = scoreRaw != null ? Math.max(0, Math.trunc(asNum(scoreRaw) ?? 0)) : 0;
+  const scoreDigits = scoreRaw != null ? normalizeScore(String(totalScore)) : '0';
   const scoreEntry = fields.find((r) => r.label === 'Score');
   if (scoreEntry && scoreRaw != null) scoreEntry.value = scoreDigits;
-  const totalScore = Number(scoreDigits) || 0;
 
   const diffNameRaw = cfg.difficultyNameRect ? await ocrField(cfg.difficultyNameRect, 'text', 'Difficulty') : null;
   if (!cfg.difficultyNameRect) fields.push({ label: 'Difficulty', box: '—', raw: '', value: 'Unknown (no box)', ok: true, auto: true });
@@ -250,11 +256,11 @@ export async function readConfigBoxes(
   const levelEntry = fields.find((r) => r.label === 'Level');
   if (levelEntry && diffValRaw != null && difficultyVal !== '') levelEntry.value = difficultyVal;
 
-  const rankRaw = cfg.rankRect ? await ocrField(cfg.rankRect, 'text', 'Rank') : null;
-  if (!cfg.rankRect) fields.push({ label: 'Rank', box: '—', raw: '', value: '— (no box)', ok: true, auto: true });
+  const rankRaw = useRankBox ? await ocrField(cfg.rankRect!, 'text', 'Rank') : null;
+  if (!useRankBox) fields.push({ label: 'Rank', box: '—', raw: '', value: cfg.useRankOcr === false ? '— (disabled)' : '— (no box)', ok: true, auto: true });
   // Ranks allow alphabetical letters only; near-misses snap to known ranks ("5" -> "S").
   let playRank = '';
-  if (cfg.rankRect && rankRaw != null) {
+  if (useRankBox && rankRaw != null) {
     const guess = bestMatch(rankRaw, candidates.ranks, MATCH_THRESHOLD);
     const entry = fields.find((r) => r.label === 'Rank');
     if (guess) {
@@ -312,17 +318,23 @@ export async function readConfigBoxes(
   // Combo: box wins, else hits fallback.
   let maxCombo: number;
   if (cfg.comboRect) {
-    const raw = await ocrField(cfg.comboRect, 'number', 'Combo', (v) => asNum(v) != null);
-    maxCombo = raw != null ? (asNum(raw) ?? 0) : 0;
+    const raw = await ocrField(cfg.comboRect, 'number', 'Combo', (v) => {
+      const n = asNum(v);
+      return n != null && n >= 0;
+    });
+    maxCombo = raw != null ? Math.max(0, Math.trunc(asNum(raw) ?? 0)) : 0;
   } else {
     maxCombo = universalCombo(cfg, numVals);
     fields.push({ label: 'Combo', box: '—', raw: '', value: `${maxCombo}x (from judgments)`, ok: true, auto: true });
   }
 
-  // Accuracy: box wins, else weighted by judgment weights.
+  // Accuracy: box wins (unless useAccuracyOcr is explicitly false), else weighted by judgment weights.
   let accuracy: number;
-  if (cfg.accuracyRect) {
-    const raw = await ocrField(cfg.accuracyRect, 'number', 'Accuracy', (v) => asNum(v) != null);
+  if (useAccBox) {
+    const raw = await ocrField(cfg.accuracyRect!, 'number', 'Accuracy', (v) => {
+      const n = asNum(v);
+      return n != null && n >= 0 && n <= 100;
+    });
     accuracy = raw != null ? (asNum(raw) ?? 0) : 0;
   } else {
     accuracy = calculateAccuracy(numVals, cfg);

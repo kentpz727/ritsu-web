@@ -4,6 +4,8 @@
 
 /** Finite number or fallback (NaN, ±Infinity, non-numbers all become fallback). */
 export function finiteOr(n: unknown, fallback = 0): number {
+  if (n === null || n === undefined || typeof n === 'boolean') return fallback;
+  if (typeof n === 'string' && n.trim() === '') return fallback;
   const v = typeof n === 'number' ? n : Number(n);
   return Number.isFinite(v) ? v : fallback;
 }
@@ -52,7 +54,7 @@ export function graphDomain(values: number[], metric: 'accuracy' | 'score'): Gra
 
   if (max === min) {
     const pad = metric === 'accuracy' ? 0.5 : Math.max(1, Math.abs(max) * 0.01);
-    min = Math.max(0, min - pad);
+    min = rawMin >= 0 ? Math.max(0, min - pad) : min - pad;
     max += pad;
   }
   if (metric === 'accuracy' && max > 100 && rawMax <= 100) max = 100;

@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { filesFromClipboard, publishPastedFiles } from '../lib/pasteBus.ts';
 import { RouteErrorBoundary } from './ErrorBoundary.tsx';
@@ -34,7 +34,7 @@ export function Layout() {
     return () => window.removeEventListener('paste', onPaste);
   }, [nav]);
   return (
-    <Fragment>
+    <>
       <a
         className="skip-link"
         href="#main-content"
@@ -72,8 +72,12 @@ export function Layout() {
         <RouteErrorBoundary>
           <Suspense fallback={<p className="muted" role="status">Loading…</p>}>
             <Outlet />
-            {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
           </Suspense>
+          {helpOpen && (
+            <Suspense fallback={null}>
+              <HelpDialog onClose={() => setHelpOpen(false)} />
+            </Suspense>
+          )}
         </RouteErrorBoundary>
       </main>
       <nav className={fieldLocation === key ? 'bottomnav field-focused' : 'bottomnav'} aria-label="Primary">
@@ -81,6 +85,6 @@ export function Layout() {
         <NavLink to="/import" className="import-nav"><MaterialIcon name="photo_library" />Import</NavLink>
         <NavLink to="/data"><MaterialIcon name="assessment" />Data</NavLink>
       </nav>
-    </Fragment>
+    </>
   );
 }

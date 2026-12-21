@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { deleteScore, type FullScore } from '../lib/db/dexie.ts';
 import { formatFull } from '../lib/calc/dates.ts';
+import { errorMessage, logError } from '../lib/errors.ts';
 import { toGraphPoint, graphDomain, type GraphPoint } from '../lib/numbers.ts';
 import {
   booleanFieldKeys,
@@ -16,6 +17,7 @@ import {
 } from '../lib/config/types.ts';
 import { EditScoreDialog } from './EditScore.tsx';
 import { MaterialIcon } from './Icon.tsx';
+import { useToast } from './toast.ts';
 
 /**
  * Right-hand detail panel — mirrors Desktop-1 Figma (rank badge, accuracy, breakdowns).
@@ -41,6 +43,16 @@ export function ScoreDetail({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [topSort, setTopSort] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO'>('SCORE');
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const toast = useToast();
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const d = deleteDialogRef.current;
+    if (d && !d.open) d.showModal();
+    return () => {
+      if (d?.open) d.close();
+    };
+  }, [confirmDelete]);
   const sortedChartScores = useMemo(() => {
     if (!chartScores || chartScores.length === 0) return [];
     const copy = [...chartScores];
@@ -95,6 +107,9 @@ export function ScoreDetail({
       await deleteScore(s.id);
       setConfirmDelete(false);
       onDeleted?.(s.id);
+    } catch (e) {
+      logError('score delete', e, { scoreId: s.id });
+      toast(`Could not delete score: ${errorMessage(e)}`, 'error');
     } finally {
       setDeleting(false);
     }
@@ -118,11 +133,16 @@ export function ScoreDetail({
       {editing && <EditScoreDialog item={item} config={config} onClose={() => setEditing(false)} />}
       {confirmDelete && (
         <dialog
-          open
+          ref={deleteDialogRef}
           className="ritsu"
-          aria-modal="true"
-          aria-label="Delete score"
-          style={{ position: 'fixed', inset: 0, margin: 'auto', zIndex: 60 }}
+          aria-label="Delete score?"
+          onCancel={(e) => {
+            e.preventDefault();
+            if (!deleting) setConfirmDelete(false);
+          }}
+          onClick={(e) => {
+            if (!deleting && e.target === e.currentTarget) setConfirmDelete(false);
+          }}
         >
           <h2 style={{ marginTop: 0 }}>Delete score?</h2>
           <p className="muted">
@@ -319,6 +339,9 @@ export function ScoreDetailDialog({
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
+    return () => {
+      if (d?.open) d.close();
+    };
   }, []);
   return (
     <dialog
@@ -365,6 +388,7 @@ export function ScoreDetailDialog({
 
 export function BarChart({ values, labels, caption = 'Weeks' }: { values: number[]; labels: string[]; caption?: string }) {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  useEffect(() => setSelectedIdx(null), [values, labels]);
   const rawMax = Math.max(...values, 0);
   const step = rawMax <= 4 ? 1 : Math.ceil(rawMax / 4);
   const yMax = Math.max(step, Math.ceil(rawMax / step) * step);
@@ -505,29 +529,31 @@ const SERIES_COLORS = [
 ];
 
 /**
- * Index-based OLS linear regression matching ritsu-0.3.apk's LineGraphKt and
- * GraphDetailScreenKt: returns fitted start/end Y values over indices 0..n-1.
+ * OLS linear regression over the plotted X coordinates (or indices 0..n-1),
+ * returning fitted Y values at the first and last X. Returns null when fewer
+ * than 2 distinct X positions exist (avoiding vertical dashed lines).
  */
-function trendEndpoints(ys: number[]): { start: number; end: number } | null {
+function trendEndpoints(xs: number[], ys: number[]): { start: number; end: number } | null {
   const n = ys.length;
-  if (n < 2) return null;
+  if (n < 2 || xs.length !== n) return null;
   let sumX = 0;
   let sumY = 0;
   let sumXY = 0;
   let sumX2 = 0;
   for (let i = 0; i < n; i++) {
+    const x = xs[i];
     const y = ys[i];
-    if (!Number.isFinite(y)) return null;
-    sumX += i;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    sumX += x;
     sumY += y;
-    sumXY += i * y;
-    sumX2 += i * i;
+    sumXY += x * y;
+    sumX2 += x * x;
   }
   const denom = n * sumX2 - sumX * sumX;
-  if (denom === 0) return null;
+  if (denom === 0 || xs[0] === xs[n - 1]) return null;
   const slope = (n * sumXY - sumX * sumY) / denom;
   const intercept = (sumY - slope * sumX) / n;
-  return { start: intercept, end: slope * (n - 1) + intercept };
+  return { start: slope * xs[0] + intercept, end: slope * xs[n - 1] + intercept };
 }
 
 /** Clip a line segment vertically to [yMin, yMax] without altering its slope. */
@@ -597,7 +623,7 @@ export function MetricGraph({
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState<1 | 2 | 3>(1);
   const expandDialogRef = useRef<HTMLDialogElement>(null);
-
+  useEffect(() => setSelected(null), [series]);
   const hasComboData = useMemo(
     () => series.some((s) => s.scores.some((p) => Number.isFinite(p.maxCombo))),
     [series],
@@ -710,7 +736,10 @@ export function MetricGraph({
         ))}
         {showTrendLine && visible.length === 1 && (() => {
           const s = visible[0];
-          const tr = trendEndpoints(s.points.map((p) => plotVal(s.name, p)));
+          const tr = trendEndpoints(
+            s.points.map((p) => tsIndex.get(p.playTimestamp) ?? 0),
+            s.points.map((p) => plotVal(s.name, p)),
+          );
           if (!tr) return null;
           const clip = clipLineY(
             curX(s.points[0].playTimestamp),
@@ -742,7 +771,11 @@ export function MetricGraph({
                 const rawVal = rawMetricOf(p);
                 const normVal = plotVal(s.name, p);
                 const cx = curX(p.playTimestamp);
-                const isSel = selected?.seriesName === s.name && selected.ts === p.playTimestamp && selected.rawVal === rawVal;
+                const isSel =
+                  selected?.seriesName === s.name &&
+                  (p.scoreId != null && selected.scoreId != null
+                    ? selected.scoreId === p.scoreId
+                    : selected.ts === p.playTimestamp && selected.rawVal === rawVal);
                 return (
                   <g
                     key={pi}
@@ -1029,22 +1062,30 @@ export function BreakdownGraph({
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState<1 | 2 | 3>(1);
   const expandDialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => setSelected(null), [series]);
 
   const prepared = useMemo(
     () =>
       series
-        .map((s, i) => ({
-          name: s.name,
-          color: SERIES_COLORS[i % SERIES_COLORS.length],
-          points: s.points
+        .map((s, i) => {
+          const clean = s.points
             .filter((p) => Number.isFinite(p.ts) && Number.isFinite(p.raw))
-            .sort((a, b) => a.ts - b.ts),
-        }))
+            .sort((a, b) => a.ts - b.ts);
+          const usesExplicitNorm = clean.some((p) => typeof p.norm === 'number' && Number.isFinite(p.norm));
+          const points = normalized && usesExplicitNorm
+            ? clean.filter((p) => typeof p.norm === 'number' && Number.isFinite(p.norm))
+            : clean;
+          return {
+            name: s.name,
+            color: SERIES_COLORS[i % SERIES_COLORS.length],
+            points,
+          };
+        })
         .filter((s) => s.points.length > 0),
-    [series],
+    [series, normalized],
   );
   const visible = prepared.filter((s) => !hidden[s.name]);
-  const hasExplicitNorm = visible.some((s) => s.points.some((p) => typeof p.norm === 'number' && Number.isFinite(p.norm)));
+  const hasExplicitNorm = series.some((s) => s.points.some((p) => typeof p.norm === 'number' && Number.isFinite(p.norm)));
 
   const bounds = useMemo(() => {
     const map = new Map<string, { min: number; max: number }>();
@@ -1057,7 +1098,7 @@ export function BreakdownGraph({
 
   const plotVal = (seriesName: string, p: BreakdownSeriesPoint) => {
     if (!normalized) return p.raw;
-    if (typeof p.norm === 'number' && Number.isFinite(p.norm)) return Math.max(0, Math.min(100, p.norm));
+    if (typeof p.norm === 'number' && Number.isFinite(p.norm)) return Math.max(0, p.norm);
     const b = bounds.get(seriesName);
     if (!b || b.max === b.min) return 50;
     return ((p.raw - b.min) / (b.max - b.min)) * 100;
@@ -1082,8 +1123,8 @@ export function BreakdownGraph({
   let ticks: number[];
   if (normalized) {
     lo = 0;
-    hi = 100;
-    ticks = [0, 25, 50, 75, 100];
+    hi = Math.max(100, Math.ceil(rawMax));
+    ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(hi * t));
   } else if (decimals === 0 && allNonNeg) {
     lo = 0;
     const step = rawMax <= 4 ? 1 : Math.ceil(rawMax / 4);
@@ -1141,7 +1182,10 @@ export function BreakdownGraph({
         ))}
         {(showTrendLine === true || (showTrendLine === 'dialog' && inDialog)) && visible.length === 1 && (() => {
           const s = visible[0];
-          const tr = trendEndpoints(s.points.map((p) => plotVal(s.name, p)));
+          const tr = trendEndpoints(
+            s.points.map((p) => tsIndex.get(p.ts) ?? 0),
+            s.points.map((p) => plotVal(s.name, p)),
+          );
           if (!tr) return null;
           const clip = clipLineY(
             curX(s.points[0].ts),
@@ -1172,7 +1216,11 @@ export function BreakdownGraph({
               {s.points.map((p, pi) => {
                 const pv = plotVal(s.name, p);
                 const cx = curX(p.ts);
-                const isSel = selected?.seriesName === s.name && selected.ts === p.ts && selected.rawVal === p.raw;
+                const isSel =
+                  selected?.seriesName === s.name &&
+                  (p.scoreId != null && selected.scoreId != null
+                    ? selected.scoreId === p.scoreId
+                    : selected.ts === p.ts && selected.rawVal === p.raw);
                 return (
                   <g
                     key={pi}

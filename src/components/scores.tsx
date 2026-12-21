@@ -28,10 +28,14 @@ export function ScoreListItem({
   const s = item.score;
   const showRank = isRankEnabled(config);
   const showAccuracy = isAccuracyEnabled(config);
+  const showDiffName = hasSlot(config, 'difficultyNameRect');
   const showLevel = hasSlot(config, 'difficultyValRect');
+  const diffName = s.difficultyName.trim();
+  const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
+  const diffVal = s.difficultyVal.trim();
   const segments = [
-    `[${s.difficultyName}]`,
-    showLevel ? s.difficultyVal : null,
+    hasDiffName ? `[${diffName}]` : null,
+    showLevel && diffVal ? diffVal : null,
     showRank ? s.playRank : null,
     showAccuracy ? `${s.accuracy.toFixed(2)}%` : null,
   ].filter(Boolean);

@@ -193,9 +193,13 @@ export function TopScoresCard({
         const cfg = configMap?.get(f.score.configId);
         const showRank = isRankEnabled(cfg);
         const showAccuracy = isAccuracyEnabled(cfg);
+        const showDiffName = hasSlot(cfg, 'difficultyNameRect');
         const showLevel = hasSlot(cfg, 'difficultyValRect');
+        const diffName = f.score.difficultyName.trim();
+        const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
+        const diffVal = f.score.difficultyVal.trim();
         const sub = [
-          showLevel ? f.score.difficultyVal : null,
+          showLevel && diffVal ? diffVal : null,
           sortMode === 'COMBO' ? `${f.score.maxCombo}x Combo` : null,
           showAccuracy ? `${f.score.accuracy.toFixed(2)}% Accuracy` : null,
           showRank ? `${f.score.playRank} Rank` : null,
@@ -204,7 +208,7 @@ export function TopScoresCard({
           <Link className="board-row board-row-link" key={f.score.id} to={chartPath(f.score)}>
             <span className="thumb">{(f.score.songTitle[0] ?? '?').toUpperCase()}</span>
             <span>
-              <div className="mini">{f.score.songTitle} [{f.score.difficultyName}]</div>
+              <div className="mini">{hasDiffName ? `${f.score.songTitle} [${diffName}]` : f.score.songTitle}</div>
               <div className="mini-sub">{f.gameName}</div>
               {sub && <div className="mini-sub">{sub}</div>}
             </span>

@@ -28,7 +28,11 @@ export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; c
   const showLevel = hasSlot(config, 'difficultyValRect');
   const showScore = hasSlot(config, 'scoreRect');
   const showCombo = hasSlot(config, 'comboRect');
-  const showDiffRow = showDiffName || showLevel;
+  const diffName = s.difficultyName.trim();
+  const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
+  const diffVal = s.difficultyVal.trim();
+  const hasDiffVal = showLevel && diffVal !== '';
+  const showDiffRow = hasDiffName || hasDiffVal;
   const showScoreRow = showScore || showCombo;
   const showJudgments = !config || (config.judgments?.length ?? 0) > 0;
   const showMetrics = !config || (config.metrics?.length ?? 0) > 0;
@@ -47,8 +51,9 @@ export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; c
         <div>
           {showDiffRow && (
             <div>
-              {showDiffName && <span className="pill">{s.difficultyName}</span>}{' '}
-              {showLevel && <span>*{s.difficultyVal}</span>}
+              {hasDiffName && <span className="pill">{diffName}</span>}
+              {hasDiffName && hasDiffVal ? ' ' : null}
+              {hasDiffVal && <span>{diffVal}</span>}
             </div>
           )}
           {showAccuracy && <div style={{ fontSize: 16, marginTop: 6 }}>{s.accuracy.toFixed(2)}% Accuracy</div>}
@@ -439,8 +444,13 @@ export function MetricGraph({
       <strong>{selected.seriesName}</strong>
       <span>{fmtRaw(selected.rawVal)}{normalized ? ` (${Math.round(selected.normVal)}%)` : ''}</span>
       <span className="muted">{formatFull(selected.ts)}</span>
-      <button className="more-link" style={{ padding: '1px 6px', marginLeft: 'auto' }} onClick={() => setSelected(null)}>
-        Clear
+      <button
+        className="more-link"
+        aria-label="Deselect point"
+        style={{ padding: '1px 6px', marginLeft: 'auto' }}
+        onClick={() => setSelected(null)}
+      >
+        Dismiss
       </button>
     </div>
   );
@@ -460,9 +470,6 @@ export function MetricGraph({
             <span className="mini-sub">Avg {fmtRaw(avg)}</span>
             <span className="mini-sub">Latest {fmtRaw(latest)}</span>
           </div>
-          {flat.length === 1 && (
-            <p className="muted">One played so far.</p>
-          )}
         </>
       )}
 

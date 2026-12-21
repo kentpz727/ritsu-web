@@ -78,7 +78,12 @@ export default function ChartDetailsPage() {
         <div className="card">
           <h1 className="page-title" style={{ marginBottom: 4 }}>{songTitle}</h1>
           <div className="row">
-            <span className="pill">{diffName} {diffVal}</span>
+            {(() => {
+              const dn = diffName.trim();
+              const dv = diffVal.trim();
+              const label = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', dv].filter(Boolean).join(' ');
+              return label ? <span className="pill">{label}</span> : null;
+            })()}
             {rows[0] && <span className="muted">{rows[0].gameName}</span>}
             <span className="muted">{rows.length} {rows.length === 1 ? 'play' : 'plays'}</span>
           </div>
@@ -101,11 +106,17 @@ export default function ChartDetailsPage() {
         {others.length > 0 && (
           <SummaryCard title="Other difficulties" icon="library_music">
             <div className="row">
-              {others.map(([path, r]) => (
-                <Link className="btn" key={path} to={path}>
-                  [{r.score.difficultyName}] {r.score.difficultyVal}*
-                </Link>
-              ))}
+              {others.map(([path, r]) => {
+                const dn = r.score.difficultyName.trim();
+                const hasDn = dn !== '' && dn.toLowerCase() !== 'unknown';
+                const dv = r.score.difficultyVal.trim();
+                const label = [hasDn ? `[${dn}]` : '', dv].filter(Boolean).join(' ');
+                return (
+                  <Link className="btn" key={path} to={path}>
+                    {label || 'Other chart'}
+                  </Link>
+                );
+              })}
             </div>
           </SummaryCard>
         )}

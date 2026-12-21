@@ -22,7 +22,9 @@ export default function GameDetailsPage() {
   const chartBest = useMemo(() => {
     const m = new Map<string, typeof rows>();
     for (const r of rows) {
-      const k = `${r.score.songTitle} [${r.score.difficultyName} ${r.score.difficultyVal}]`;
+      const dn = r.score.difficultyName.trim();
+      const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', r.score.difficultyVal.trim()].filter(Boolean).join(' ');
+      const k = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
       const arr = m.get(k) ?? [];
       arr.push(r);
       m.set(k, arr);
@@ -46,7 +48,9 @@ export default function GameDetailsPage() {
   const topCharts = useMemo(() => {
     const m = new Map<string, { plays: number; label: string; to: string }>();
     for (const r of rows) {
-      const k = `${r.score.songTitle} [${r.score.difficultyName} ${r.score.difficultyVal}]`;
+      const dn = r.score.difficultyName.trim();
+      const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', r.score.difficultyVal.trim()].filter(Boolean).join(' ');
+      const k = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
       const cur = m.get(k) ?? { plays: 0, label: k, to: chartPath(r.score) };
       cur.plays++;
       m.set(k, cur);
@@ -61,7 +65,9 @@ export default function GameDetailsPage() {
   const chartSplit = useMemo(() => {
     const groups = new Map<string, typeof rows>();
     for (const r of rows) {
-      const k = `${r.score.songTitle} [${r.score.difficultyName} ${r.score.difficultyVal}]`;
+      const dn = r.score.difficultyName.trim();
+      const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', r.score.difficultyVal.trim()].filter(Boolean).join(' ');
+      const k = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
       const arr = groups.get(k) ?? [];
       arr.push(r);
       groups.set(k, arr);

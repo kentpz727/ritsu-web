@@ -246,10 +246,12 @@ export default function DataPage() {
     const m = new Map<string, { plays: number; game: string; label: string; to: string }>();
     for (const f of period.list) {
       const k = JSON.stringify([f.score.configId, f.score.songTitle, f.score.difficultyName, f.score.difficultyVal]);
+      const dn = f.score.difficultyName.trim();
+      const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', f.score.difficultyVal.trim()].filter(Boolean).join(' ');
       const e = m.get(k) ?? {
         plays: 0,
         game: f.gameName,
-        label: `${f.score.songTitle} [${f.score.difficultyName} ${f.score.difficultyVal}]`,
+        label: diff ? `${f.score.songTitle} [${diff}]` : f.score.songTitle,
         to: chartPath(f.score),
       };
       e.plays++;
@@ -310,15 +312,19 @@ export default function DataPage() {
           const cfg = configMap?.get(f.score.configId);
           const showRank = isRankEnabled(cfg);
           const showAccuracy = isAccuracyEnabled(cfg);
+          const showDiffName = hasSlot(cfg, 'difficultyNameRect');
           const showLevel = hasSlot(cfg, 'difficultyValRect');
+          const diffName = f.score.difficultyName.trim();
+          const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
+          const diffVal = f.score.difficultyVal.trim();
           const subtitle = [
             f.gameName,
-            showLevel ? f.score.difficultyVal : null,
+            showLevel && diffVal ? diffVal : null,
             scoreSort === 'COMBO' ? `${f.score.maxCombo}x Combo` : null,
             showAccuracy ? `${f.score.accuracy.toFixed(2)}%` : null,
             showRank ? f.score.playRank : null,
           ].filter(Boolean).join(' · ');
-          return { title: `${f.score.songTitle} [${f.score.difficultyName}]`, subtitle };
+          return { title: hasDiffName ? `${f.score.songTitle} [${diffName}]` : f.score.songTitle, subtitle };
         }),
         topCharts: charts.slice(0, 6).map((c) => ({
           label: c.label,

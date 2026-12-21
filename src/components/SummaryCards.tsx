@@ -184,74 +184,63 @@ export function TopScoresCard({
   limit = 5,
   sortMode = 'ACCURACY',
   onSortChange,
+  onScoreClick,
 }: {
   scores: FullScore[];
   configMap?: Map<number, GameConfigData>;
   limit?: number;
   sortMode?: 'ACCURACY' | 'COMBO';
   onSortChange?: (mode: 'ACCURACY' | 'COMBO') => void;
+  onScoreClick?: (item: FullScore) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [achFilter, setAchFilter] = useState<string>('ALL');
+  const [gameFilter, setGameFilter] = useState<string>('ALL');
 
-  const getAchievements = (f: FullScore): string[] =>
-    getAchievementLabels(configMap?.get(f.score.configId), f.details, true);
-
-  const achOptions = [...new Set(scores.flatMap((f) => getAchievements(f)))];
-  const activeAch = achFilter !== 'ALL' && achOptions.includes(achFilter) ? achFilter : 'ALL';
-  const filteredScores = activeAch === 'ALL'
+  const gameOptions = [...new Set(scores.map((f) => f.gameName))].sort();
+  const activeGame = gameFilter !== 'ALL' && gameOptions.includes(gameFilter) ? gameFilter : 'ALL';
+  const filteredScores = activeGame === 'ALL'
     ? scores
-    : scores.filter((f) => getAchievements(f).includes(activeAch));
+    : scores.filter((f) => f.gameName === activeGame);
   const shown = expanded ? filteredScores : filteredScores.slice(0, limit);
+  const remaining = Math.max(0, filteredScores.length - limit);
+
+  const selectStyle = { height: 30, fontSize: 12, padding: '2px 8px', width: 'auto', maxWidth: 140 };
+  const headerAction = (onSortChange || gameOptions.length > 1) ? (
+    <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+      {onSortChange && (
+        <select
+          className="input"
+          aria-label="Sort top scores"
+          style={selectStyle}
+          value={sortMode}
+          onChange={(e) => onSortChange(e.target.value as 'ACCURACY' | 'COMBO')}
+        >
+          <option value="ACCURACY">Accuracy</option>
+          <option value="COMBO">Max Combo</option>
+        </select>
+      )}
+      {gameOptions.length > 1 && (
+        <select
+          className="input"
+          aria-label="Filter top scores by game"
+          style={selectStyle}
+          value={activeGame}
+          onChange={(e) => {
+            setGameFilter(e.target.value);
+            setExpanded(false);
+          }}
+        >
+          <option value="ALL">All</option>
+          {gameOptions.map((g) => (
+            <option key={g} value={g}>{g}</option>
+          ))}
+        </select>
+      )}
+    </div>
+  ) : undefined;
 
   return (
-    <SummaryCard
-      title="Top scores"
-      icon="emoji_events"
-      subtitle={sortMode === 'COMBO' ? 'by combo' : 'by accuracy'}
-      action={
-        filteredScores.length > limit ? (
-          <button className="more-link" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? 'Show less' : `See all (${filteredScores.length})`}
-          </button>
-        ) : undefined
-      }
-    >
-      {(onSortChange || achOptions.length > 0) && (
-        <div className="row" style={{ marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
-          {onSortChange && (['ACCURACY', 'COMBO'] as const).map((m) => (
-            <button
-              key={m}
-              className="more-link"
-              aria-pressed={sortMode === m}
-              onClick={() => onSortChange(m)}
-            >
-              {m === 'ACCURACY' ? 'Accuracy' : 'Combo'}
-            </button>
-          ))}
-          {achOptions.length > 0 && (
-            <>
-              <button
-                className="more-link"
-                aria-pressed={activeAch === 'ALL'}
-                onClick={() => setAchFilter('ALL')}
-              >
-                All
-              </button>
-              {achOptions.map((a) => (
-                <button
-                  key={a}
-                  className="more-link"
-                  aria-pressed={activeAch === a}
-                  onClick={() => setAchFilter(activeAch === a ? 'ALL' : a)}
-                >
-                  {a}
-                </button>
-              ))}
-            </>
-          )}
-        </div>
-      )}
+    <SummaryCard title="Top scores" icon="emoji_events" action={headerAction}>
       {shown.map((f, i) => {
         const cfg = configMap?.get(f.score.configId);
         const showRank = isRankEnabled(cfg);
@@ -262,36 +251,69 @@ export function TopScoresCard({
         const diffName = f.score.difficultyName.trim();
         const hasDiffVal = showLevel && !isSentinelLevel(f.score.difficultyVal);
         const diffVal = f.score.difficultyVal.trim();
-        const achs = getAchievements(f);
-        const sub = [
+        const diffPill = hasDiffName ? diffName : hasDiffVal ? diffVal : undefined;
+        const rankText = showRank && f.score.playRank ? f.score.playRank : undefined;
+        const achs = getAchievementLabels(cfg, f.details, true);
+        const hasBadges = Boolean(diffPill || rankText || achs.length > 0);
+        const metricLine = [
           hasDiffName && hasDiffVal ? diffVal : null,
           sortMode === 'COMBO' ? `${f.score.maxCombo}x Max Combo` : null,
           showAccuracy ? `${f.score.accuracy.toFixed(2)}% Accuracy` : null,
-        ].filter(Boolean).join(' · ');
-        return (
-          <Link className="board-row board-row-link" key={f.score.id} to={chartPath(f.score)}>
+        ].filter(Boolean).join(' - ');
+        const inner = (
+          <>
             <strong style={{ minWidth: 24, textAlign: 'right' }}>#{i + 1}</strong>
             <GameIcon configId={f.score.configId} label={f.gameName} size={44} />
             <span style={{ flex: 1, minWidth: 0 }}>
-              <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span className="mini">{f.score.songTitle}</span>
-                {hasDiffName ? (
-                  <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{diffName}</span>
-                ) : hasDiffVal ? (
-                  <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{diffVal}</span>
-                ) : null}
-                {showRank && f.score.playRank && <span className="rank-pill">{f.score.playRank}</span>}
-                {achs.map((a) => (
-                  <span key={a} className="ach-pill">{a}</span>
-                ))}
+              <div className="mini" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {f.score.songTitle}
               </div>
+              {hasBadges && (
+                <div className="row" style={{ gap: 5, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
+                  {diffPill && (
+                    <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{diffPill}</span>
+                  )}
+                  {rankText && <span className="rank-pill">{rankText}</span>}
+                  {achs.map((a) => (
+                    <span key={a} className="ach-pill">{a}</span>
+                  ))}
+                </div>
+              )}
+              {metricLine && <div className="mini-sub" style={{ marginTop: 2 }}>{metricLine}</div>}
               <div className="mini-sub">{f.gameName}</div>
-              {sub && <div className="mini-sub">{sub}</div>}
             </span>
+          </>
+        );
+        if (onScoreClick) {
+          return (
+            <button
+              type="button"
+              key={f.score.id}
+              className="board-row board-row-link"
+              style={{ width: '100%', textAlign: 'left', background: 'none', borderLeft: 0, borderRight: 0, borderTop: 0, font: 'inherit', color: 'inherit', cursor: 'pointer' }}
+              onClick={() => onScoreClick(f)}
+            >
+              {inner}
+            </button>
+          );
+        }
+        return (
+          <Link className="board-row board-row-link" key={f.score.id} to={chartPath(f.score)}>
+            {inner}
           </Link>
         );
       })}
       {filteredScores.length === 0 && <OopsieState compact message="No scores in this period." />}
+      {remaining > 0 && (
+        <button
+          type="button"
+          className="btn"
+          style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'Show less' : `${remaining} More`}
+        </button>
+      )}
     </SummaryCard>
   );
 }

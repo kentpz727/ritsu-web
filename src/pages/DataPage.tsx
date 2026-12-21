@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFullScores, useConfigMap } from '../components/scores.tsx';
-import { BreakdownGraph, type BreakdownSeries } from '../components/detail.tsx';
+import { BreakdownGraph, ScoreDetailDialog, type BreakdownSeries } from '../components/detail.tsx';
 import { monthKey, monthLabel } from '../lib/calc/dates.ts';
 import { rankingValue } from '../lib/calc/scoring.ts';
 import { chartPath } from '../lib/chartRoute.ts';
@@ -79,6 +79,7 @@ export default function DataPage() {
   const [selectedGames, setSelectedGames] = useState<string[]>([]);
   const [diffFilter, setDiffFilter] = useState('');
   const [summaryPreview, setSummaryPreview] = useState<{ url: string; blob: Blob } | null>(null);
+  const [viewingId, setViewingId] = useState<number | null>(null);
   const summaryDialogRef = useRef<HTMLDialogElement>(null);
   const filterDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -342,6 +343,25 @@ export default function DataPage() {
     return pts.length > 0 ? [{ name: activeTrend === 'COMBO' ? 'Max Combo' : 'Accuracy', points: pts }] : [];
   }, [period, configMap, activeTrend]);
 
+  const viewingItem = useMemo(
+    () => (viewingId != null ? all.find((r) => r.score.id === viewingId) ?? null : null),
+    [all, viewingId],
+  );
+  const viewingChartInfo = useMemo(() => {
+    if (!viewingItem) return { trackCounts: null, chartScores: [] as FullScore[] };
+    const s = viewingItem.score;
+    const chartScores: FullScore[] = [];
+    let song = 0;
+    for (const f of all) {
+      if (f.score.configId !== s.configId || f.score.songTitle !== s.songTitle) continue;
+      song++;
+      if (f.score.difficultyName === s.difficultyName && f.score.difficultyVal === s.difficultyVal) {
+        chartScores.push(f);
+      }
+    }
+    return { trackCounts: { chart: chartScores.length, song }, chartScores };
+  }, [all, viewingItem]);
+
   const periodLabel = useMemo(() => {
     if (mode === 'all') return 'All time';
     if (mode === 'day') return dayStr;
@@ -498,6 +518,9 @@ export default function DataPage() {
             configMap={configMap}
             sortMode={scoreSort}
             onSortChange={setScoreSort}
+            onScoreClick={(item) => {
+              if (item.score.id != null) setViewingId(item.score.id);
+            }}
           />
         </section>
         <div className="divider" />
@@ -537,6 +560,7 @@ export default function DataPage() {
                   unit={activeTrend === 'COMBO' ? 'x' : '%'}
                   decimals={activeTrend === 'COMBO' ? 0 : 2}
                   allowNormalize={activeTrend === 'COMBO'}
+                  onOpenScore={setViewingId}
                 />
               ) : (
                 <p className="muted">No accuracy data in this period.</p>
@@ -634,6 +658,18 @@ export default function DataPage() {
           </button>
         </div>
       </dialog>
+      {viewingItem && (
+        <ScoreDetailDialog
+          item={viewingItem}
+          config={configMap?.get(viewingItem.score.configId)}
+          trackCounts={viewingChartInfo.trackCounts}
+          chartScores={viewingChartInfo.chartScores}
+          chartTo={chartPath(viewingItem.score)}
+          onSelectScore={setViewingId}
+          onDeleted={() => setViewingId(null)}
+          onClose={() => setViewingId(null)}
+        />
+      )}
     </div>
   );
 }

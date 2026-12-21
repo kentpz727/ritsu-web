@@ -4,9 +4,10 @@ export interface SummaryExportData {
   periodLabel: string;
   totalPlays: number;
   scoreSortLabel: string;
-  topGames: { name: string; plays: number }[];
-  topScores: { title: string; subtitle: string }[];
-  topCharts: { label: string; subtitle: string }[];
+  topGames: { name: string; plays: number; configId?: number }[];
+  topScores: { title: string; subtitle: string; configId?: number }[];
+  topCharts: { label: string; subtitle: string; configId?: number }[];
+  gameIcons?: Map<number, Blob | null>;
   activityValues: number[];
   activityLabels: string[];
   mode?: SummaryExportMode;
@@ -57,6 +58,50 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
     s = s.slice(0, -1);
   }
   return `${s}…`;
+}
+
+function drawGameIcon(
+  ctx: CanvasRenderingContext2D,
+  bmp: ImageBitmap | undefined,
+  x: number,
+  y: number,
+  size: number,
+  radius = 8,
+) {
+  ctx.save();
+  drawRoundedRect(ctx, x, y, size, size, radius);
+  ctx.clip();
+  if (bmp) {
+    const scale = Math.max(size / bmp.width, size / bmp.height);
+    const dw = bmp.width * scale;
+    const dh = bmp.height * scale;
+    ctx.drawImage(bmp, x + (size - dw) / 2, y + (size - dh) / 2, dw, dh);
+  } else {
+    ctx.fillStyle = COLORS.panel;
+    ctx.fillRect(x, y, size, size);
+    // Simple minimal controller mark matching the app's fallback icon.
+    const cx = x + size / 2;
+    const cy = y + size / 2;
+    const gw = size * 0.56;
+    const gh = size * 0.34;
+    ctx.fillStyle = COLORS.accent;
+    drawRoundedRect(ctx, cx - gw / 2, cy - gh / 2, gw, gh, gh * 0.45);
+    ctx.fill();
+    ctx.fillStyle = COLORS.panel;
+    ctx.fillRect(cx - gw * 0.3, cy - gh * 0.08, gw * 0.22, gh * 0.16);
+    ctx.fillRect(cx - gw * 0.22, cy - gh * 0.24, gw * 0.06, gh * 0.48);
+    ctx.beginPath();
+    ctx.arc(cx + gw * 0.2, cy - gh * 0.12, Math.max(1.2, size * 0.045), 0, Math.PI * 2);
+    ctx.arc(cx + gw * 0.28, cy + gh * 0.12, Math.max(1.2, size * 0.045), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.save();
+  drawRoundedRect(ctx, x, y, size, size, radius);
+  ctx.strokeStyle = COLORS.line;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number) {
@@ -163,6 +208,7 @@ function drawCardShell(
 function drawTopGames(
   ctx: CanvasRenderingContext2D,
   data: SummaryExportData,
+  icons: Map<number, ImageBitmap>,
   x: number,
   y: number,
   w: number,
@@ -180,6 +226,7 @@ function drawTopGames(
   const rowGap = Math.min(68, Math.floor(avail / Math.max(games.length, 1)));
   const rowH = Math.min(54, rowGap - 10);
   const maxPlays = Math.max(...games.map((g) => g.plays), 1);
+  const iconSize = Math.min(38, rowH - 12);
 
   games.forEach((g, i) => {
     const ry = y + 72 + i * rowGap;
@@ -194,11 +241,16 @@ function drawTopGames(
 
     ctx.fillStyle = i === 0 ? COLORS.accent : COLORS.rank;
     ctx.font = '700 20px system-ui, sans-serif';
-    ctx.fillText(`#${i + 1}`, x + 38, ry + rowH / 2 + 7);
+    ctx.fillText(`#${i + 1}`, x + 36, ry + rowH / 2 + 7);
 
+    const ix = x + 78;
+    const iy = ry + (rowH - iconSize) / 2;
+    drawGameIcon(ctx, g.configId != null ? icons.get(g.configId) : undefined, ix, iy, iconSize, 8);
+
+    const textX = ix + iconSize + 12;
     ctx.fillStyle = COLORS.text;
     ctx.font = '600 19px system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, g.name, w - 190), x + 86, ry + rowH / 2 + 7);
+    ctx.fillText(truncateText(ctx, g.name, w - (textX - x) - 102), textX, ry + rowH / 2 + 7);
 
     ctx.fillStyle = COLORS.muted;
     ctx.font = '600 17px system-ui, sans-serif';
@@ -211,6 +263,7 @@ function drawTopGames(
 function drawTopScores(
   ctx: CanvasRenderingContext2D,
   data: SummaryExportData,
+  icons: Map<number, ImageBitmap>,
   x: number,
   y: number,
   w: number,
@@ -227,6 +280,7 @@ function drawTopScores(
   const avail = h - 96;
   const rowGap = Math.min(82, Math.floor(avail / Math.max(scores.length, 1)));
   const rowH = Math.min(70, rowGap - 10);
+  const iconSize = Math.min(46, rowH - 14);
 
   scores.forEach((s, i) => {
     const ry = y + 72 + i * rowGap;
@@ -236,21 +290,28 @@ function drawTopScores(
 
     ctx.fillStyle = i === 0 ? COLORS.accent : COLORS.rank;
     ctx.font = '700 20px system-ui, sans-serif';
-    ctx.fillText(`#${i + 1}`, x + 38, ry + rowH / 2 + 7);
+    ctx.fillText(`#${i + 1}`, x + 36, ry + rowH / 2 + 7);
 
+    const ix = x + 78;
+    const iy = ry + (rowH - iconSize) / 2;
+    drawGameIcon(ctx, s.configId != null ? icons.get(s.configId) : undefined, ix, iy, iconSize, 9);
+
+    const textX = ix + iconSize + 12;
+    const textW = w - (textX - x) - 36;
     ctx.fillStyle = COLORS.text;
     ctx.font = '600 18px system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, s.title, w - 122), x + 84, ry + 28);
+    ctx.fillText(truncateText(ctx, s.title, textW), textX, ry + 28);
 
     ctx.fillStyle = COLORS.muted;
     ctx.font = '400 16px system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, s.subtitle, w - 122), x + 84, ry + 52);
+    ctx.fillText(truncateText(ctx, s.subtitle, textW), textX, ry + 52);
   });
 }
 
 function drawTopCharts(
   ctx: CanvasRenderingContext2D,
   data: SummaryExportData,
+  icons: Map<number, ImageBitmap>,
   x: number,
   y: number,
   w: number,
@@ -267,6 +328,7 @@ function drawTopCharts(
   const avail = h - 96;
   const rowGap = Math.min(82, Math.floor(avail / Math.max(charts.length, 1)));
   const rowH = Math.min(70, rowGap - 10);
+  const iconSize = Math.min(46, rowH - 14);
 
   charts.forEach((c, i) => {
     const ry = y + 72 + i * rowGap;
@@ -276,15 +338,21 @@ function drawTopCharts(
 
     ctx.fillStyle = i === 0 ? COLORS.accent : COLORS.rank;
     ctx.font = '700 20px system-ui, sans-serif';
-    ctx.fillText(`#${i + 1}`, x + 38, ry + rowH / 2 + 7);
+    ctx.fillText(`#${i + 1}`, x + 36, ry + rowH / 2 + 7);
 
+    const ix = x + 78;
+    const iy = ry + (rowH - iconSize) / 2;
+    drawGameIcon(ctx, c.configId != null ? icons.get(c.configId) : undefined, ix, iy, iconSize, 9);
+
+    const textX = ix + iconSize + 12;
+    const textW = w - (textX - x) - 36;
     ctx.fillStyle = COLORS.text;
     ctx.font = '600 18px system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, c.label, w - 122), x + 84, ry + 28);
+    ctx.fillText(truncateText(ctx, c.label, textW), textX, ry + 28);
 
     ctx.fillStyle = COLORS.muted;
     ctx.font = '400 16px system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, c.subtitle, w - 122), x + 84, ry + 52);
+    ctx.fillText(truncateText(ctx, c.subtitle, textW), textX, ry + 52);
   });
 }
 
@@ -391,50 +459,73 @@ export async function renderSummaryPng(data: SummaryExportData): Promise<Blob> {
   if (!ctx) throw new Error('Canvas 2D context unavailable');
   Object.assign(COLORS, getThemeColors());
 
-  drawBackground(ctx, w, h);
-
-  const pad = 48;
-  const gap = 24;
-
-  if (mode === 'combined') {
-    drawHeader(ctx, w, 'Ritsu Summary', data.periodLabel, data.totalPlays);
-    const cardW = (w - pad * 2 - gap) / 2;
-    const cardH = 420;
-    const topY = 132;
-    const botY = topY + cardH + gap;
-    const rightX = pad + cardW + gap;
-
-    drawCardShell(ctx, pad, topY, cardW, cardH, 'Top Games');
-    drawTopGames(ctx, data, pad, topY, cardW, cardH, 5);
-
-    drawCardShell(ctx, rightX, topY, cardW, cardH, 'Top Scores', data.scoreSortLabel);
-    drawTopScores(ctx, data, rightX, topY, cardW, cardH, 4);
-
-    drawCardShell(ctx, pad, botY, cardW, cardH, 'Top Charts');
-    drawTopCharts(ctx, data, pad, botY, cardW, cardH, 4);
-
-    drawCardShell(ctx, rightX, botY, cardW, cardH, 'Activity');
-    drawActivity(ctx, data, rightX, botY, cardW, cardH, 14);
-  } else {
-    const titles: Record<Exclude<SummaryExportMode, 'combined'>, [string, string?]> = {
-      topGames: ['Top Games', undefined],
-      topScores: ['Top Scores', data.scoreSortLabel],
-      topCharts: ['Top Charts', undefined],
-      activity: ['Activity Graph', undefined],
-    };
-    const [cardTitle, cardSub] = titles[mode];
-    drawHeader(ctx, w, cardTitle, data.periodLabel, data.totalPlays);
-    const cw = w - pad * 2;
-    const ch = h - 184;
-    const cy = 132;
-    drawCardShell(ctx, pad, cy, cw, ch, cardTitle, cardSub);
-    if (mode === 'topGames') drawTopGames(ctx, data, pad, cy, cw, ch, 7);
-    else if (mode === 'topScores') drawTopScores(ctx, data, pad, cy, cw, ch, 6);
-    else if (mode === 'topCharts') drawTopCharts(ctx, data, pad, cy, cw, ch, 6);
-    else drawActivity(ctx, data, pad, cy, cw, ch, 24);
+  const icons = new Map<number, ImageBitmap>();
+  if (data.gameIcons && typeof createImageBitmap === 'function') {
+    const needed = new Set<number>();
+    for (const g of data.topGames) if (g.configId != null) needed.add(g.configId);
+    for (const s of data.topScores) if (s.configId != null) needed.add(s.configId);
+    for (const c of data.topCharts) if (c.configId != null) needed.add(c.configId);
+    await Promise.all(
+      [...needed].map(async (id) => {
+        const blob = data.gameIcons?.get(id);
+        if (!blob) return;
+        try {
+          icons.set(id, await createImageBitmap(blob));
+        } catch {
+          // Ignore corrupt/unreadable icon blobs and use the fallback tile.
+        }
+      }),
+    );
   }
 
-  drawFooter(ctx, w, h);
+  try {
+    drawBackground(ctx, w, h);
+
+    const pad = 48;
+    const gap = 24;
+
+    if (mode === 'combined') {
+      drawHeader(ctx, w, 'Ritsu Summary', data.periodLabel, data.totalPlays);
+      const cardW = (w - pad * 2 - gap) / 2;
+      const cardH = 420;
+      const topY = 132;
+      const botY = topY + cardH + gap;
+      const rightX = pad + cardW + gap;
+
+      drawCardShell(ctx, pad, topY, cardW, cardH, 'Top Games');
+      drawTopGames(ctx, data, icons, pad, topY, cardW, cardH, 5);
+
+      drawCardShell(ctx, rightX, topY, cardW, cardH, 'Top Scores', data.scoreSortLabel);
+      drawTopScores(ctx, data, icons, rightX, topY, cardW, cardH, 4);
+
+      drawCardShell(ctx, pad, botY, cardW, cardH, 'Top Charts');
+      drawTopCharts(ctx, data, icons, pad, botY, cardW, cardH, 4);
+
+      drawCardShell(ctx, rightX, botY, cardW, cardH, 'Activity');
+      drawActivity(ctx, data, rightX, botY, cardW, cardH, 14);
+    } else {
+      const titles: Record<Exclude<SummaryExportMode, 'combined'>, [string, string?]> = {
+        topGames: ['Top Games', undefined],
+        topScores: ['Top Scores', data.scoreSortLabel],
+        topCharts: ['Top Charts', undefined],
+        activity: ['Activity Graph', undefined],
+      };
+      const [cardTitle, cardSub] = titles[mode];
+      drawHeader(ctx, w, cardTitle, data.periodLabel, data.totalPlays);
+      const cw = w - pad * 2;
+      const ch = h - 184;
+      const cy = 132;
+      drawCardShell(ctx, pad, cy, cw, ch, cardTitle, cardSub);
+      if (mode === 'topGames') drawTopGames(ctx, data, icons, pad, cy, cw, ch, 7);
+      else if (mode === 'topScores') drawTopScores(ctx, data, icons, pad, cy, cw, ch, 6);
+      else if (mode === 'topCharts') drawTopCharts(ctx, data, icons, pad, cy, cw, ch, 6);
+      else drawActivity(ctx, data, pad, cy, cw, ch, 24);
+    }
+
+    drawFooter(ctx, w, h);
+  } finally {
+    for (const bmp of icons.values()) bmp.close();
+  }
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {

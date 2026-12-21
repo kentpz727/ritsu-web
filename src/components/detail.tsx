@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { deleteScore, type FullScore } from '../lib/db/dexie.ts';
 import { formatFull } from '../lib/calc/dates.ts';
 import { toGraphPoint, graphDomain, type GraphPoint } from '../lib/numbers.ts';
@@ -291,6 +292,77 @@ export function ScoreDetail({
   );
 }
 
+/**
+ * APK-style ScoreDetailsDialog popup wrapping `ScoreDetail` for ChartDetails
+ * and GameDetails without leaving the page.
+ */
+export function ScoreDetailDialog({
+  item,
+  config,
+  trackCounts,
+  chartScores,
+  chartTo,
+  onSelectScore,
+  onDeleted,
+  onClose,
+}: {
+  item: FullScore;
+  config?: GameConfigData | null;
+  trackCounts?: { chart: number; song: number } | null;
+  chartScores?: FullScore[];
+  chartTo?: string;
+  onSelectScore?: (id: number) => void;
+  onDeleted?: (id: number) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="ritsu"
+      aria-label="Score details"
+      style={{ width: 'min(680px, calc(100vw - 32px))', maxWidth: 680, maxHeight: '88vh', overflowY: 'auto' }}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+        <div className="row" style={{ gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 16 }}>Score details</h2>
+          {chartTo && (
+            <Link className="more-link" to={chartTo} onClick={onClose}>
+              View chart
+            </Link>
+          )}
+        </div>
+        <button className="icon-btn" aria-label="Close" onClick={onClose}>
+          <MaterialIcon name="close" />
+        </button>
+      </div>
+      <ScoreDetail
+        key={item.score.id}
+        item={item}
+        config={config}
+        trackCounts={trackCounts}
+        chartScores={chartScores}
+        onSelectScore={onSelectScore}
+        onDeleted={(id) => {
+          onDeleted?.(id);
+          onClose();
+        }}
+      />
+    </dialog>
+  );
+}
+
 export function BarChart({ values, labels, caption = 'Weeks' }: { values: number[]; labels: string[]; caption?: string }) {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const rawMax = Math.max(...values, 0);
@@ -424,7 +496,7 @@ export function BarChart({ values, labels, caption = 'Weeks' }: { values: number
  */
 export interface MetricSeries {
   name: string;
-  scores: Array<{ accuracy: number; totalScore: number; maxCombo?: number; playTimestamp: number; label?: string }>;
+  scores: Array<{ id?: number; accuracy: number; totalScore: number; maxCombo?: number; playTimestamp: number; label?: string }>;
 }
 
 const SERIES_COLORS = [
@@ -484,6 +556,7 @@ type GraphMetric = 'accuracy' | 'score' | 'combo';
 interface ExtendedPoint extends GraphPoint {
   maxCombo: number;
   label?: string;
+  scoreId?: number;
 }
 
 export function MetricGraph({
@@ -493,6 +566,7 @@ export function MetricGraph({
   defaultNormalized = false,
   hideScore = false,
   showTrendLine = false,
+  onOpenScore,
 }: {
   series: MetricSeries[];
   label: string;
@@ -504,6 +578,8 @@ export function MetricGraph({
   hideScore?: boolean;
   /** Draw the APK's dashed OLS linear-regression line for a single visible series. */
   showTrendLine?: boolean;
+  /** Optional handler to view a selected score in place (defaults to `/?score=<id>` link). */
+  onOpenScore?: (scoreId: number) => void;
 }) {
   const [metric, setMetric] = useState<GraphMetric>('accuracy');
   const active = fixedMetric ?? metric;
@@ -516,6 +592,7 @@ export function MetricGraph({
     ts: number;
     rawVal: number;
     normVal: number;
+    scoreId?: number;
   } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState<1 | 2 | 3>(1);
@@ -540,6 +617,7 @@ export function MetricGraph({
               ...base,
               maxCombo: typeof p.maxCombo === 'number' && Number.isFinite(p.maxCombo) ? p.maxCombo : 0,
               label: p.label,
+              scoreId: p.id,
             };
           })
           .filter((p): p is ExtendedPoint => p !== null)
@@ -673,7 +751,7 @@ export function MetricGraph({
                       setSelected(
                         isSel
                           ? null
-                          : { seriesName: s.name, pointLabel: p.label, color: s.color, ts: p.playTimestamp, rawVal, normVal },
+                          : { seriesName: s.name, pointLabel: p.label, color: s.color, ts: p.playTimestamp, rawVal, normVal, scoreId: p.scoreId },
                       )
                     }
                   >
@@ -799,14 +877,35 @@ export function MetricGraph({
       {selected.pointLabel && <span>{selected.pointLabel}</span>}
       <span>{fmtRaw(selected.rawVal)}{normalized ? ` (${Math.round(selected.normVal)}%)` : ''}</span>
       <span className="muted">{formatFull(selected.ts)}</span>
-      <button
-        className="more-link"
-        aria-label="Deselect point"
-        style={{ padding: '1px 6px', marginLeft: 'auto' }}
-        onClick={() => setSelected(null)}
-      >
-        Dismiss
-      </button>
+      <div className="row" style={{ gap: 6, marginLeft: 'auto' }}>
+        {selected.scoreId != null && (
+          onOpenScore ? (
+            <button
+              className="more-link"
+              style={{ padding: '1px 6px' }}
+              onClick={() => {
+                const id = selected.scoreId!;
+                closeExpanded();
+                onOpenScore(id);
+              }}
+            >
+              View score
+            </button>
+          ) : (
+            <Link className="more-link" style={{ padding: '1px 6px', textDecoration: 'none' }} to={`/?score=${selected.scoreId}`} onClick={closeExpanded}>
+              View score
+            </Link>
+          )
+        )}
+        <button
+          className="more-link"
+          aria-label="Deselect point"
+          style={{ padding: '1px 6px' }}
+          onClick={() => setSelected(null)}
+        >
+          Dismiss
+        </button>
+      </div>
     </div>
   );
 
@@ -882,6 +981,7 @@ export interface BreakdownSeriesPoint {
   /** Optional explicit normalized value (0–100), e.g. `% of totalNotes`. */
   norm?: number;
   label?: string;
+  scoreId?: number;
 }
 
 export interface BreakdownSeries {
@@ -901,6 +1001,7 @@ export function BreakdownGraph({
   defaultNormalized = false,
   allowNormalize = true,
   showTrendLine = false,
+  onOpenScore,
 }: {
   series: BreakdownSeries[];
   label: string;
@@ -910,6 +1011,8 @@ export function BreakdownGraph({
   allowNormalize?: boolean;
   /** Draw the APK's dashed OLS linear-regression line for a single visible series (`'dialog'` = expanded view only). */
   showTrendLine?: boolean | 'dialog';
+  /** Optional handler to view a selected score in place (defaults to `/?score=<id>` link). */
+  onOpenScore?: (scoreId: number) => void;
 }) {
   const [normalizedState, setNormalized] = useState(defaultNormalized);
   const normalized = allowNormalize && normalizedState;
@@ -921,6 +1024,7 @@ export function BreakdownGraph({
     ts: number;
     rawVal: number;
     normVal: number;
+    scoreId?: number;
   } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState<1 | 2 | 3>(1);
@@ -1077,7 +1181,7 @@ export function BreakdownGraph({
                       setSelected(
                         isSel
                           ? null
-                          : { seriesName: s.name, pointLabel: p.label, color: s.color, ts: p.ts, rawVal: p.raw, normVal: pv },
+                          : { seriesName: s.name, pointLabel: p.label, color: s.color, ts: p.ts, rawVal: p.raw, normVal: pv, scoreId: p.scoreId },
                       )
                     }
                   >
@@ -1174,14 +1278,35 @@ export function BreakdownGraph({
       {selected.pointLabel && <span>{selected.pointLabel}</span>}
       <span>{fmtRaw(selected.rawVal)}{normalized ? ` (${selected.normVal.toFixed(1)}%)` : ''}</span>
       <span className="muted">{formatFull(selected.ts)}</span>
-      <button
-        className="more-link"
-        aria-label="Deselect point"
-        style={{ padding: '1px 6px', marginLeft: 'auto' }}
-        onClick={() => setSelected(null)}
-      >
-        Dismiss
-      </button>
+      <div className="row" style={{ gap: 6, marginLeft: 'auto' }}>
+        {selected.scoreId != null && (
+          onOpenScore ? (
+            <button
+              className="more-link"
+              style={{ padding: '1px 6px' }}
+              onClick={() => {
+                const id = selected.scoreId!;
+                closeExpanded();
+                onOpenScore(id);
+              }}
+            >
+              View score
+            </button>
+          ) : (
+            <Link className="more-link" style={{ padding: '1px 6px', textDecoration: 'none' }} to={`/?score=${selected.scoreId}`} onClick={closeExpanded}>
+              View score
+            </Link>
+          )
+        )}
+        <button
+          className="more-link"
+          aria-label="Deselect point"
+          style={{ padding: '1px 6px' }}
+          onClick={() => setSelected(null)}
+        >
+          Dismiss
+        </button>
+      </div>
     </div>
   );
 

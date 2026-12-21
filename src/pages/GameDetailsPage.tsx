@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useConfigMap, useFullScores } from '../components/scores.tsx';
 import { GameIcon } from '../components/gameIcon.tsx';
-import { BreakdownGraph, MetricGraph, type BreakdownSeries } from '../components/detail.tsx';
+import { BreakdownGraph, MetricGraph, ScoreDetailDialog, type BreakdownSeries } from '../components/detail.tsx';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { LocalRankingsCard, SummaryCard, TopChartsCard } from '../components/SummaryCards.tsx';
 import { PeriodFilterBar, filterScoresByPeriod, initialDetailPeriod } from '../components/PeriodFilter.tsx';
@@ -38,6 +38,7 @@ export default function GameDetailsPage() {
   const [period, setPeriod] = useState(initialDetailPeriod);
   const [sortMode, setSortMode] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO' | 'PLAYS'>('SCORE');
   const [showAllCharts, setShowAllCharts] = useState(false);
+  const [viewingId, setViewingId] = useState<number | null>(null);
 
   const gameAllRows = useMemo(
     () => all.filter((f) => String(f.score.configId) === String(configId)),
@@ -66,6 +67,25 @@ export default function GameDetailsPage() {
     }
     return [...m.entries()].map(([key, v]) => ({ key, ...v }));
   }, [rows]);
+
+  const viewingItem = useMemo(
+    () => (viewingId != null ? all.find((r) => r.score.id === viewingId) ?? null : null),
+    [all, viewingId],
+  );
+  const viewingChartInfo = useMemo(() => {
+    if (!viewingItem) return { trackCounts: null, chartScores: [] as FullScore[] };
+    const s = viewingItem.score;
+    const chartScores: FullScore[] = [];
+    let song = 0;
+    for (const f of gameAllRows) {
+      if (f.score.songTitle !== s.songTitle) continue;
+      song++;
+      if (f.score.difficultyName === s.difficultyName && f.score.difficultyVal === s.difficultyVal) {
+        chartScores.push(f);
+      }
+    }
+    return { trackCounts: { chart: chartScores.length, song }, chartScores };
+  }, [gameAllRows, viewingItem]);
 
   const chartRankings = useMemo(() => {
     const entries = chartGroups.map(({ key, label, rs }) => {
@@ -96,7 +116,7 @@ export default function GameDetailsPage() {
           showCombo ? `${c.best.score.maxCombo}x` : null,
           `${c.plays} play${c.plays === 1 ? '' : 's'}`,
         ].filter(Boolean).join(' · '),
-        to: chartPath(c.best.score),
+        onClick: c.best.score.id != null ? () => setViewingId(c.best.score.id!) : undefined,
       })),
     };
   }, [chartGroups, sortMode, showAllCharts, config, showRank, showScore, showAccuracy, showCombo]);
@@ -105,8 +125,26 @@ export default function GameDetailsPage() {
     () =>
       [...chartGroups]
         .sort((a, b) => b.rs.length - a.rs.length)
-        .map((c) => ({ key: c.key, label: c.label, plays: c.rs.length, game: name, to: chartPath(c.rs[0].score) })),
-    [chartGroups, name],
+        .map((c) => {
+          const sample = c.rs[0].score;
+          const showDiffName = hasSlot(config, 'difficultyNameRect');
+          const showLevel = hasSlot(config, 'difficultyValRect');
+          const hasDiffName = showDiffName && !isSentinelDiffName(sample.difficultyName);
+          const diffName = sample.difficultyName.trim();
+          const hasDiffVal = showLevel && !isSentinelLevel(sample.difficultyVal);
+          const diffVal = sample.difficultyVal.trim();
+          return {
+            key: c.key,
+            label: c.label,
+            title: sample.songTitle,
+            diffPill: hasDiffName ? diffName : hasDiffVal ? diffVal : undefined,
+            diffVal: hasDiffName && hasDiffVal ? diffVal : undefined,
+            plays: c.rs.length,
+            game: name,
+            to: chartPath(sample),
+          };
+        }),
+    [chartGroups, name, config],
   );
 
   // Single chronological series across all plays of the game (matches APK GameDetailsScreen LineGraph).
@@ -129,6 +167,7 @@ export default function GameDetailsPage() {
         raw: r.score.maxCombo,
         norm: total > 0 ? (r.score.maxCombo / total) * 100 : undefined,
         label: formatChartLabel(r),
+        scoreId: r.score.id,
       };
     });
     return pts.length > 0 ? [{ name: 'Max Combo', points: pts }] : [];
@@ -151,6 +190,7 @@ export default function GameDetailsPage() {
               raw,
               norm: total > 0 ? (raw / total) * 100 : undefined,
               label: formatChartLabel(r),
+              scoreId: r.score.id,
             };
           })
           .filter((p): p is NonNullable<typeof p> => p !== null),
@@ -170,7 +210,7 @@ export default function GameDetailsPage() {
             if (!d) return null;
             const raw = Number(d.value);
             if (!Number.isFinite(raw)) return null;
-            return { ts: r.score.playTimestamp, raw, label: formatChartLabel(r) };
+            return { ts: r.score.playTimestamp, raw, label: formatChartLabel(r), scoreId: r.score.id };
           })
           .filter((p): p is NonNullable<typeof p> => p !== null),
       }))
@@ -237,30 +277,42 @@ export default function GameDetailsPage() {
       <section>
         {showScore && (
           <SummaryCard title="Score over time" icon="auto_graph">
-            <MetricGraph series={allPlaysSeries} label="Score over time" fixedMetric="score" showTrendLine />
+            <MetricGraph series={allPlaysSeries} label="Score over time" fixedMetric="score" showTrendLine onOpenScore={setViewingId} />
           </SummaryCard>
         )}
         {showAccuracy && (
           <SummaryCard title="Accuracy over time" icon="auto_graph">
-            <MetricGraph series={allPlaysSeries} label="Accuracy over time" fixedMetric="accuracy" showTrendLine />
+            <MetricGraph series={allPlaysSeries} label="Accuracy over time" fixedMetric="accuracy" showTrendLine onOpenScore={setViewingId} />
           </SummaryCard>
         )}
         {comboSeries.length > 0 && (
           <SummaryCard title="Max Combo Trend" icon="auto_graph">
-            <BreakdownGraph series={comboSeries} label="Max Combo Trend" unit="x" showTrendLine />
+            <BreakdownGraph series={comboSeries} label="Max Combo Trend" unit="x" showTrendLine onOpenScore={setViewingId} />
           </SummaryCard>
         )}
         {judgmentSeries.length > 0 && (
           <SummaryCard title="Judgement Breakdown" icon="auto_graph">
-            <BreakdownGraph series={judgmentSeries} label="Judgement Breakdown" showTrendLine="dialog" />
+            <BreakdownGraph series={judgmentSeries} label="Judgement Breakdown" showTrendLine="dialog" onOpenScore={setViewingId} />
           </SummaryCard>
         )}
         {metricSeries.length > 0 && (
           <SummaryCard title="Metric Breakdown" icon="auto_graph">
-            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} allowNormalize={false} showTrendLine="dialog" />
+            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} allowNormalize={false} showTrendLine="dialog" onOpenScore={setViewingId} />
           </SummaryCard>
         )}
       </section>
+      {viewingItem && (
+        <ScoreDetailDialog
+          item={viewingItem}
+          config={config}
+          trackCounts={viewingChartInfo.trackCounts}
+          chartScores={viewingChartInfo.chartScores}
+          chartTo={chartPath(viewingItem.score)}
+          onSelectScore={setViewingId}
+          onDeleted={() => setViewingId(null)}
+          onClose={() => setViewingId(null)}
+        />
+      )}
     </div>
   );
 }

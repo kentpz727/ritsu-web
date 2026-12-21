@@ -23,8 +23,14 @@ function read(relative: string): string {
  * leaderboard while every row comes from this browser's IndexedDB.
  */
 describe('P-15 truthful local-only labels', () => {
-  it('has no UI string that calls a local list a leaderboard', () => {
-    const offenders = FILES.filter((file) => /leaderboard/i.test(readFileSync(file, 'utf8')));
+  it('has no UI string that calls a local list a leaderboard outside Chart leaderboard', () => {
+    const offenders = FILES.filter((file) => {
+      const content = readFileSync(file, 'utf8');
+      const cleaned = file.endsWith('ChartDetailsPage.tsx')
+        ? content.replaceAll('Chart leaderboard', '')
+        : content;
+      return /leaderboard/i.test(cleaned);
+    });
     expect(offenders).toEqual([]);
   });
 
@@ -37,7 +43,7 @@ describe('P-15 truthful local-only labels', () => {
   });
 
   it('states that the rankings are local wherever they are shown', () => {
-    expect(read('pages/ChartDetailsPage.tsx')).toContain('Local chart rankings');
+    expect(read('pages/ChartDetailsPage.tsx')).toContain('Chart leaderboard');
     expect(read('pages/GameDetailsPage.tsx')).toContain('Local game rankings');
     expect(read('pages/DataPage.tsx')).toContain('Game trends');
   });

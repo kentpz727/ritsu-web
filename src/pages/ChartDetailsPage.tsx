@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useConfigMap, useFullScores } from '../components/scores.tsx';
-import { BreakdownGraph, MetricGraph, type BreakdownSeries } from '../components/detail.tsx';
-import { EditScoreDialog } from '../components/EditScore.tsx';
+import { BreakdownGraph, MetricGraph, ScoreDetailDialog, type BreakdownSeries } from '../components/detail.tsx';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { LocalRankingsCard, SummaryCard } from '../components/SummaryCards.tsx';
 import { PeriodFilterBar, filterScoresByPeriod, initialDetailPeriod } from '../components/PeriodFilter.tsx';
@@ -34,7 +33,7 @@ export default function ChartDetailsPage() {
 
   const [period, setPeriod] = useState(initialDetailPeriod);
   const [sortMode, setSortMode] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO'>('SCORE');
-  const [editingItem, setEditingItem] = useState<FullScore | null>(null);
+  const [viewingId, setViewingId] = useState<number | null>(null);
 
   const chartAllRows = useMemo(
     () =>
@@ -73,6 +72,15 @@ export default function ChartDetailsPage() {
     return [...unique.entries()].sort((a, b) => a[1].row.score.difficultySortValue - b[1].row.score.difficultySortValue);
   }, [all, configId, songTitle, diffName, diffVal]);
 
+  const viewingItem = useMemo(
+    () => (viewingId != null ? all.find((r) => r.score.id === viewingId) ?? null : null),
+    [all, viewingId],
+  );
+  const songPlayCount = useMemo(
+    () => all.filter((f) => String(f.score.configId) === String(configId) && f.score.songTitle === songTitle).length,
+    [all, configId, songTitle],
+  );
+
   const sortedRows = useMemo(() => {
     const sortKey = sortMode === 'SCORE' ? 'totalScore' : sortMode === 'ACCURACY' ? 'accuracy' : 'maxCombo';
     return [...rows]
@@ -87,7 +95,7 @@ export default function ChartDetailsPage() {
           showCombo ? `${r.score.maxCombo}x` : null,
         ].filter(Boolean).join(' · '),
         trailing: timeAgo(r.score.playTimestamp),
-        onClick: () => setEditingItem(r),
+        onClick: r.score.id != null ? () => setViewingId(r.score.id!) : undefined,
       }));
   }, [rows, sortMode, config, showRank, showScore, showAccuracy, showCombo]);
 
@@ -112,6 +120,7 @@ export default function ChartDetailsPage() {
         ts: r.score.playTimestamp,
         raw: r.score.maxCombo,
         norm: total > 0 ? (r.score.maxCombo / total) * 100 : undefined,
+        scoreId: r.score.id,
       };
     });
     return pts.length > 0 ? [{ name: 'Max Combo', points: pts }] : [];
@@ -133,6 +142,7 @@ export default function ChartDetailsPage() {
               ts: r.score.playTimestamp,
               raw,
               norm: total > 0 ? (raw / total) * 100 : undefined,
+              scoreId: r.score.id,
             };
           })
           .filter((p): p is NonNullable<typeof p> => p !== null),
@@ -152,7 +162,7 @@ export default function ChartDetailsPage() {
             if (!d) return null;
             const raw = Number(d.value);
             if (!Number.isFinite(raw)) return null;
-            return { ts: r.score.playTimestamp, raw };
+            return { ts: r.score.playTimestamp, raw, scoreId: r.score.id };
           })
           .filter((p): p is NonNullable<typeof p> => p !== null),
       }))
@@ -190,7 +200,7 @@ export default function ChartDetailsPage() {
         </div>
         <PeriodFilterBar value={period} onChange={setPeriod} years={years} />
         <LocalRankingsCard
-          title="Local chart rankings"
+          title="Chart leaderboard"
           rows={sortedRows}
           emptyMessage={period.mode === 'all' ? 'No records for this chart yet.' : 'No scores matching date filters.'}
           controls={(['SCORE', 'ACCURACY', 'MAX_COMBO'] as const).map((m) => (
@@ -228,32 +238,40 @@ export default function ChartDetailsPage() {
       <section>
         {showScore && (
           <SummaryCard title="Score over time" icon="auto_graph">
-            <MetricGraph series={series} label="Score over time" fixedMetric="score" showTrendLine />
+            <MetricGraph series={series} label="Score over time" fixedMetric="score" showTrendLine onOpenScore={setViewingId} />
           </SummaryCard>
         )}
         {showAccuracy && (
           <SummaryCard title="Accuracy over time" icon="auto_graph">
-            <MetricGraph series={series} label="Accuracy over time" fixedMetric="accuracy" showTrendLine />
+            <MetricGraph series={series} label="Accuracy over time" fixedMetric="accuracy" showTrendLine onOpenScore={setViewingId} />
           </SummaryCard>
         )}
         {comboSeries.length > 0 && (
           <SummaryCard title="Max Combo over time" icon="auto_graph">
-            <BreakdownGraph series={comboSeries} label="Max Combo over time" unit="x" showTrendLine />
+            <BreakdownGraph series={comboSeries} label="Max Combo over time" unit="x" showTrendLine onOpenScore={setViewingId} />
           </SummaryCard>
         )}
         {judgmentSeries.length > 0 && (
           <SummaryCard title="Judgement Breakdown" icon="auto_graph">
-            <BreakdownGraph series={judgmentSeries} label="Judgement Breakdown" showTrendLine="dialog" />
+            <BreakdownGraph series={judgmentSeries} label="Judgement Breakdown" showTrendLine="dialog" onOpenScore={setViewingId} />
           </SummaryCard>
         )}
         {metricSeries.length > 0 && (
           <SummaryCard title="Metric Breakdown" icon="auto_graph">
-            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} allowNormalize={false} showTrendLine="dialog" />
+            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} allowNormalize={false} showTrendLine="dialog" onOpenScore={setViewingId} />
           </SummaryCard>
         )}
       </section>
-      {editingItem && (
-        <EditScoreDialog item={editingItem} config={config} onClose={() => setEditingItem(null)} />
+      {viewingItem && (
+        <ScoreDetailDialog
+          item={viewingItem}
+          config={config}
+          trackCounts={{ chart: chartAllRows.length, song: songPlayCount }}
+          chartScores={chartAllRows}
+          onSelectScore={setViewingId}
+          onDeleted={() => setViewingId(null)}
+          onClose={() => setViewingId(null)}
+        />
       )}
     </div>
   );

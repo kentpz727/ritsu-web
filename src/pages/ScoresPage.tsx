@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ScoreListItem, useConfigMap, useFullScores } from '../components/scores.tsx';
 import { ScoreDetail } from '../components/detail.tsx';
 import type { ScoreSort } from '../lib/calc/dates.ts';
@@ -22,9 +22,14 @@ export default function ScoresPage() {
   const configMap = useConfigMap();
   const nav = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const compact = useSyncExternalStore(subscribeCompact, isCompact);
   const mobileId = location.state?.mobileScoreId;
-  const openId = compact && typeof mobileId === 'number' ? mobileId : null;
+  const rawScoreParam = searchParams.get('score');
+  const scoreParamId = rawScoreParam && /^\d+$/.test(rawScoreParam) ? Number(rawScoreParam) : null;
+  const openId = compact
+    ? (typeof mobileId === 'number' ? mobileId : scoreParamId)
+    : null;
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<ScoreSort>('PLAY');
   const [asc, setAsc] = useState(false);
@@ -78,8 +83,18 @@ export default function ScoresPage() {
   const visible = useMemo(() => pageSlice(filtered, page), [filtered, page]);
   const currentPage = clampPage(page, filtered.length);
   const [rangeFrom, rangeTo] = pageRange(currentPage, filtered.length);
+  // Support deep-linking via `/?score=<id>` from graphs and other pages.
+  useEffect(() => {
+    if (scoreParamId === null || !all) return;
+    setSelectedId(scoreParamId);
+    const idx = filtered.findIndex((f) => f.score.id === scoreParamId);
+    if (idx >= 0) setPage(Math.floor(idx / SCORE_PAGE_SIZE));
+  }, [scoreParamId, all, filtered]);
+
   const selected = openId === null
-    ? visible.find((f) => f.score.id === selectedId) ?? visible[0]
+    ? visible.find((f) => f.score.id === selectedId)
+      ?? (selectedId != null ? all?.find((f) => f.score.id === selectedId) : undefined)
+      ?? visible[0]
     : all?.find((f) => f.score.id === openId);
 
   // The list keeps its own scroll position; a new page or filter starts at the top.
@@ -241,7 +256,17 @@ export default function ScoresPage() {
           <div className="divider" />
           <section>
             {openId !== null && (
-              <button className="btn" ref={backRef} onClick={() => nav(-1)}>
+              <button
+                className="btn"
+                ref={backRef}
+                onClick={() => {
+                  if (scoreParamId !== null && typeof mobileId !== 'number') {
+                    setSearchParams({}, { replace: true });
+                  } else {
+                    nav(-1);
+                  }
+                }}
+              >
                 <MaterialIcon name="arrow_back" size={16} />
                 <span>Back to scores</span>
               </button>

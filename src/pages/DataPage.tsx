@@ -4,9 +4,10 @@ import { BreakdownGraph, type BreakdownSeries } from '../components/detail.tsx';
 import { monthKey, monthLabel } from '../lib/calc/dates.ts';
 import { rankingValue } from '../lib/calc/scoring.ts';
 import { chartPath } from '../lib/chartRoute.ts';
-import { getAchievementLabels, hasSlot, isAccuracyEnabled, isRankEnabled, totalNotesForScore } from '../lib/config/types.ts';
+import { getAchievementLabels, hasSlot, isAccuracyEnabled, isRankEnabled, isSentinelDiffName, isSentinelLevel, totalNotesForScore } from '../lib/config/types.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
+import { useScoreSnapshot } from '../lib/db/scoreCache.ts';
 import { renderSummaryPng, type SummaryExportMode } from '../lib/summaryExport.ts';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { ActivityCard, SummaryCard, TopChartsCard, TopGamesCard, TopScoresCard } from '../components/SummaryCards.tsx';
@@ -62,6 +63,7 @@ function startOfWeekMonday(d: Date): Date {
 export default function DataPage() {
   const all = useFullScores() ?? EMPTY_SCORES;
   const configMap = useConfigMap();
+  const snapshot = useScoreSnapshot();
   const [mode, setMode] = useState<PeriodMode>('month');
   const [month, setMonth] = useState(monthKey(Date.now()));
   const [dayStr, setDayStr] = useState(() => toDateInputValue(Date.now()));
@@ -248,16 +250,37 @@ export default function DataPage() {
   }, [period, configMap]);
 
   const charts = useMemo(() => {
-    const m = new Map<string, { plays: number; game: string; configId: number; label: string; to: string }>();
+    const m = new Map<
+      string,
+      {
+        plays: number;
+        game: string;
+        configId: number;
+        label: string;
+        title: string;
+        diffPill?: string;
+        diffVal?: string;
+        to: string;
+      }
+    >();
     for (const f of period.list) {
       const k = JSON.stringify([f.score.configId, f.score.songTitle, f.score.difficultyName, f.score.difficultyVal]);
-      const dn = f.score.difficultyName.trim();
-      const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', f.score.difficultyVal.trim()].filter(Boolean).join(' ');
+      const cfg = configMap?.get(f.score.configId);
+      const showDiffName = hasSlot(cfg, 'difficultyNameRect');
+      const showLevel = hasSlot(cfg, 'difficultyValRect');
+      const hasDiffName = showDiffName && !isSentinelDiffName(f.score.difficultyName);
+      const diffName = f.score.difficultyName.trim();
+      const hasDiffVal = showLevel && !isSentinelLevel(f.score.difficultyVal);
+      const diffVal = f.score.difficultyVal.trim();
+      const diff = [hasDiffName ? diffName : '', hasDiffVal ? diffVal : ''].filter(Boolean).join(' ');
       const e = m.get(k) ?? {
         plays: 0,
         game: f.gameName,
         configId: f.score.configId,
         label: diff ? `${f.score.songTitle} [${diff}]` : f.score.songTitle,
+        title: f.score.songTitle,
+        diffPill: hasDiffName ? diffName : hasDiffVal ? diffVal : undefined,
+        diffVal: hasDiffName && hasDiffVal ? diffVal : undefined,
         to: chartPath(f.score),
       };
       e.plays++;
@@ -266,7 +289,7 @@ export default function DataPage() {
     return [...m.entries()]
       .sort((a, b) => b[1].plays - a[1].plays)
       .map(([key, v]) => ({ key, ...v }));
-  }, [period]);
+  }, [period, configMap]);
 
   // Android DataScreen parity (default Accuracy mode): rank value weights the
   // metric by note count, so a full-length chart outranks a short one.
@@ -309,11 +332,12 @@ export default function DataPage() {
             raw: f.score.maxCombo,
             norm: total > 0 ? (f.score.maxCombo / total) * 100 : undefined,
             label,
+            scoreId: f.score.id,
           },
         ];
       }
       if (cfg && !isAccuracyEnabled(cfg)) return [];
-      return [{ ts: f.score.playTimestamp, raw: f.score.accuracy, label }];
+      return [{ ts: f.score.playTimestamp, raw: f.score.accuracy, label, scoreId: f.score.id }];
     });
     return pts.length > 0 ? [{ name: activeTrend === 'COMBO' ? 'Max Combo' : 'Accuracy', points: pts }] : [];
   }, [period, configMap, activeTrend]);
@@ -331,12 +355,16 @@ export default function DataPage() {
     setExportMode(nextMode);
     setBusy(true);
     try {
+      const gameIcons = new Map<number, Blob | null>();
+      for (const c of snapshot?.configs ?? []) {
+        if (c.id != null) gameIcons.set(c.id, c.displayIcon ?? null);
+      }
       const blob = await renderSummaryPng({
         mode: nextMode,
         periodLabel,
         totalPlays: period.list.length,
         scoreSortLabel: scoreSort === 'COMBO' ? 'by combo' : 'by accuracy',
-        topGames: games.map((g) => ({ name: g.name, plays: g.plays })),
+        topGames: games.map((g) => ({ name: g.name, plays: g.plays, configId: g.configId })),
         topScores: topScores.slice(0, 6).map((f) => {
           const cfg = configMap?.get(f.score.configId);
           const showRank = isRankEnabled(cfg);
@@ -353,12 +381,18 @@ export default function DataPage() {
             showAccuracy ? `${f.score.accuracy.toFixed(2)}%` : null,
             showRank ? f.score.playRank : null,
           ].filter(Boolean).join(' · ');
-          return { title: hasDiffName ? `${f.score.songTitle} [${diffName}]` : f.score.songTitle, subtitle };
+          return {
+            title: hasDiffName ? `${f.score.songTitle} [${diffName}]` : f.score.songTitle,
+            subtitle,
+            configId: f.score.configId,
+          };
         }),
         topCharts: charts.slice(0, 6).map((c) => ({
           label: c.label,
           subtitle: `${c.plays} ${c.plays === 1 ? 'play' : 'plays'} · ${c.game}`,
+          configId: c.configId,
         })),
+        gameIcons,
         activityValues: period.values,
         activityLabels: period.labels,
       });

@@ -121,6 +121,9 @@ export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limi
 export interface TopChartEntry {
   key: string;
   label: string;
+  title?: string;
+  diffPill?: string;
+  diffVal?: string;
   plays: number;
   game: string;
   configId?: number;
@@ -158,9 +161,14 @@ export function TopChartsCard({
           <strong style={{ minWidth: 24, textAlign: 'right' }}>#{i + 1}</strong>
           {c.configId != null && <GameIcon configId={c.configId} label={c.game} size={40} />}
           <span style={{ flex: 1, minWidth: 0 }}>
-            <div className="mini">{c.label}</div>
+            <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span className="mini">{c.title ?? c.label}</span>
+              {c.diffPill && (
+                <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{c.diffPill}</span>
+              )}
+            </div>
             <div className="mini-sub">
-              {c.plays} {c.plays === 1 ? 'play' : 'plays'} · {c.game}
+              {[c.diffVal, `${c.plays} ${c.plays === 1 ? 'play' : 'plays'}`, c.game].filter(Boolean).join(' · ')}
             </div>
           </span>
         </Link>

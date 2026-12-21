@@ -109,17 +109,16 @@ export default function GameDetailsPage() {
     [chartGroups, name],
   );
 
-  // Same song with different difficulties must not share a line: top 10 charts by plays.
-  const chartSplit = useMemo(() => {
-    const ranked = [...chartGroups].sort((a, b) => b.rs.length - a.rs.length);
-    return {
-      series: ranked.slice(0, 10).map(({ label, rs }) => ({
-        name: label,
-        scores: rs.map((x) => ({ ...x.score, label })),
-      })),
-      hiddenCount: Math.max(0, ranked.length - 10),
-    };
-  }, [chartGroups]);
+  // Single chronological series across all plays of the game (matches APK GameDetailsScreen LineGraph).
+  const allPlaysSeries = useMemo(
+    () => [
+      {
+        name,
+        scores: rows.map((x) => ({ ...x.score, label: formatChartLabel(x) })),
+      },
+    ],
+    [name, rows],
+  );
 
   const comboSeries = useMemo<BreakdownSeries[]>(() => {
     if (!showCombo) return [];
@@ -238,17 +237,12 @@ export default function GameDetailsPage() {
       <section>
         {showScore && (
           <SummaryCard title="Score over time" icon="auto_graph">
-            <MetricGraph series={chartSplit.series} label="Score over time" fixedMetric="score" />
-            {chartSplit.hiddenCount > 0 && (
-              <p className="muted" style={{ marginTop: 8, marginBottom: 0 }}>
-                +{chartSplit.hiddenCount} more charts — top 10 by plays shown.
-              </p>
-            )}
+            <MetricGraph series={allPlaysSeries} label="Score over time" fixedMetric="score" />
           </SummaryCard>
         )}
         {showAccuracy && (
           <SummaryCard title="Accuracy over time" icon="auto_graph">
-            <MetricGraph series={chartSplit.series} label="Accuracy over time" fixedMetric="accuracy" />
+            <MetricGraph series={allPlaysSeries} label="Accuracy over time" fixedMetric="accuracy" />
           </SummaryCard>
         )}
         {comboSeries.length > 0 && (

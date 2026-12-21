@@ -13,7 +13,16 @@ import {
   type ThemeMode,
 } from '../lib/appearance.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
-import { clearAllData, downloadFile, exportToCsv, exportToJson, importFromJson } from '../lib/db/dexie.ts';
+import {
+  clearAllData,
+  downloadFile,
+  exportToCsv,
+  exportToJson,
+  importFromJson,
+  listConfigs,
+  upsertConfig,
+} from '../lib/db/dexie.ts';
+import { formatConfigIssues, validateGameConfigObject } from '../lib/config/types.ts';
 
 export default function OptionsPage() {
   const [settings, setSettings] = useState<AppearanceSettings>(() => loadAppearance());
@@ -42,6 +51,54 @@ export default function OptionsPage() {
         `Imported ${r.imported} scores and ${r.configsImported} configs from ${file.name}` +
           (r.duplicates > 0 ? ` (duplicates skipped: ${r.duplicates})` : '') +
           (r.skippedGames.length > 0 ? ` (skipped unknown games: ${r.skippedGames.join(', ')}) — import their configs first.` : '')
+      );
+    });
+  }
+
+  function onExportConfigs() {
+    return runBackupAction('Config export', async () => {
+      const configs = await listConfigs();
+      const payload = configs.map((c) => ({
+        gameName: c.gameName,
+        configVersion: c.configVersion,
+        configData: JSON.parse(c.configData) as unknown,
+      }));
+      downloadFile(`ritsu-configs-${Date.now()}.json`, JSON.stringify(payload, null, 2));
+      return `Exported ${configs.length} config${configs.length === 1 ? '' : 's'}.`;
+    });
+  }
+
+  function onImportConfigsFile(file: File) {
+    return runBackupAction('Config import', async () => {
+      const raw: unknown = JSON.parse(await file.text());
+      const list = Array.isArray(raw) ? raw : [raw];
+      let imported = 0;
+      const errors: string[] = [];
+      for (const entry of list) {
+        if (!entry || typeof entry !== 'object') continue;
+        const rec = entry as Record<string, unknown>;
+        const obj = rec.configData && typeof rec.configData === 'object'
+          ? rec.configData
+          : typeof rec.configData === 'string'
+            ? JSON.parse(rec.configData)
+            : entry;
+        const result = validateGameConfigObject(obj);
+        if (!result.config || result.errors.length > 0) {
+          errors.push(formatConfigIssues(result.errors));
+          continue;
+        }
+        const ver = Number.isFinite(Number(rec.configVersion))
+          ? Math.max(1, Math.trunc(Number(rec.configVersion)))
+          : (result.config.configVersion ?? 1);
+        await upsertConfig(result.config.gameName, JSON.stringify(result.config), ver);
+        imported++;
+      }
+      if (imported === 0 && errors.length > 0) {
+        throw new Error(errors[0]);
+      }
+      return (
+        `Imported ${imported} config${imported === 1 ? '' : 's'} from ${file.name}.` +
+        (errors.length > 0 ? ` (${errors.length} skipped due to validation errors)` : '')
       );
     });
   }
@@ -158,60 +215,79 @@ export default function OptionsPage() {
           {msg && <p className="muted" role="status" style={{ marginBottom: 0 }}>{msg}</p>}
         </SummaryCard>
 
-        <SummaryCard title="Backups" icon="save">
-          <p className="muted" style={{ marginTop: 0 }}>
-            Restore deleted configs before exporting their scores. Backups don’t include logos.
-          </p>
-          <div className="row">
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                runBackupAction('JSON export', async () => {
-                  downloadFile(`ritsu-${Date.now()}.json`, await exportToJson());
-                  return 'JSON download started.';
-                })
-              }
-            >
-              <MaterialIcon name="download" size={16} />
-              <span>Export JSON</span>
-            </button>
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                runBackupAction('CSV export', async () => {
-                  downloadFile(`ritsu-${Date.now()}.csv`, await exportToCsv(), 'text/csv');
-                  return 'CSV download started.';
-                })
-              }
-            >
-              <MaterialIcon name="download" size={16} />
-              <span>Export CSV</span>
-            </button>
-            <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>
-              <MaterialIcon name="upload" size={16} />
-              <span>Import JSON</span>
-            </FileButton>
-            <button
-              className="btn danger"
-              disabled={busy}
-              onClick={() => {
-                if (confirm('Delete all scores? Export a JSON backup first if you want to keep them.')) {
-                  void runBackupAction('Delete', async () => {
-                    await clearAllData();
-                    return 'All scores deleted.';
-                  });
+        <SummaryCard title="Import & Export" icon="save">
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Play Data</div>
+            <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>
+              Export or restore your scores. Restore deleted configs before importing score-only exports.
+            </p>
+            <div className="row">
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  runBackupAction('JSON export', async () => {
+                    downloadFile(`ritsu-${Date.now()}.json`, await exportToJson());
+                    return 'JSON download started.';
+                  })
                 }
-              }}
-            >
-              <MaterialIcon name="delete" size={16} />
-              <span>Delete all scores</span>
-            </button>
-            <Link className="btn" to="/configs">
-              <MaterialIcon name="games" size={16} />
-              <span>Manage configs</span>
-            </Link>
+              >
+                <MaterialIcon name="download" size={16} />
+                <span>Export JSON</span>
+              </button>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  runBackupAction('CSV export', async () => {
+                    downloadFile(`ritsu-${Date.now()}.csv`, await exportToCsv(), 'text/csv');
+                    return 'CSV download started.';
+                  })
+                }
+              >
+                <MaterialIcon name="download" size={16} />
+                <span>Export CSV</span>
+              </button>
+              <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>
+                <MaterialIcon name="upload" size={16} />
+                <span>Import JSON</span>
+              </FileButton>
+              <button
+                className="btn danger"
+                disabled={busy}
+                onClick={() => {
+                  if (confirm('Delete all scores? Export a JSON backup first if you want to keep them.')) {
+                    void runBackupAction('Delete', async () => {
+                      await clearAllData();
+                      return 'All scores deleted.';
+                    });
+                  }
+                }}
+              >
+                <MaterialIcon name="delete" size={16} />
+                <span>Delete all scores</span>
+              </button>
+            </div>
+          </div>
+          <div style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Configurations</div>
+            <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>
+              Export or import game config JSON files (single config or bundle). Logos aren’t included.
+            </p>
+            <div className="row">
+              <button className="btn" disabled={busy} onClick={() => void onExportConfigs()}>
+                <MaterialIcon name="download" size={16} />
+                <span>Export configs</span>
+              </button>
+              <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportConfigsFile(e.target.files[0])}>
+                <MaterialIcon name="upload" size={16} />
+                <span>Import config JSON</span>
+              </FileButton>
+              <Link className="btn" to="/configs">
+                <MaterialIcon name="games" size={16} />
+                <span>Manage configs</span>
+              </Link>
+            </div>
           </div>
           {backupMsg && <p className="muted" role="status" style={{ marginBottom: 0 }}>{backupMsg}</p>}
         </SummaryCard>

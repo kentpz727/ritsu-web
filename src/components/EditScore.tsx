@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { updateFullScore, type FullScore } from '../lib/db/dexie.ts';
 import type { GameConfigData } from '../lib/config/types.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
@@ -18,7 +18,13 @@ export function EditScoreDialog({
 }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const toast = useToast();
+
+  useEffect(() => {
+    const dlg = dialogRef.current;
+    if (dlg && !dlg.open) dlg.showModal();
+  }, []);
   const f = useScoreForm(config ?? null, {
     songTitle: item.score.songTitle,
     difficultyName: item.score.difficultyName,
@@ -53,47 +59,34 @@ export function EditScoreDialog({
   }
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,.52)',
-        zIndex: 50,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
+    <dialog
+      ref={dialogRef}
+      className="ritsu"
+      aria-label={`Edit score ${item.score.songTitle}`}
+      style={{ maxWidth: 640, width: 'calc(100% - 32px)', maxHeight: '90vh', overflowY: 'auto' }}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
       }}
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div
-        className="card"
-        style={{
-          maxWidth: 640,
-          width: '100%',
-          maxHeight: '90vh',
-          overflowY: 'auto',
-          background: 'var(--bg)',
-          marginBottom: 0,
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2>Edit score — {item.score.songTitle}</h2>
-        {!config && (
-          <p className="muted">
-            Game config missing. Saved metrics won’t change.
-          </p>
-        )}
-        <ScoreFormFields f={f} errors={errors} config={config ?? null} />
-        <div className="row" style={{ marginTop: 12 }}>
-          <button className="btn primary" onClick={save} disabled={saving}>
-            Save changes
-          </button>
-          <button className="btn" onClick={onClose}>
-            Cancel
-          </button>
-        </div>
+      <h2 style={{ marginTop: 0 }}>Edit score — {item.score.songTitle}</h2>
+      {!config && (
+        <p className="muted">
+          Game config missing. Saved metrics won’t change.
+        </p>
+      )}
+      <ScoreFormFields f={f} errors={errors} config={config ?? null} />
+      <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
+        <button className="btn" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="btn primary" onClick={() => void save()} disabled={saving}>
+          Save changes
+        </button>
       </div>
-    </div>
+    </dialog>
   );
 }

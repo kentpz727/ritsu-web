@@ -85,7 +85,7 @@ export default function ScoresPage() {
   // The list keeps its own scroll position; a new page or filter starts at the top.
   useEffect(() => {
     listRef.current?.scrollTo({ top: 0 });
-  }, [currentPage, q, sort, asc, game]);
+  }, [currentPage, q, sort, asc, game, filterGames, filterDiff, filterRank, minAcc]);
 
   useLayoutEffect(() => {
     if (openId !== null) {
@@ -186,7 +186,21 @@ export default function ScoresPage() {
                     <MaterialIcon name="photo_library" size={16} />
                     <span>Import screenshots</span>
                   </Link>
-                ) : undefined
+                ) : (
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setQ('');
+                      setGame(null);
+                      setFilterGames([]);
+                      setFilterDiff('');
+                      setFilterRank('');
+                      setMinAcc('');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                )
               }
             />
           )}
@@ -228,6 +242,10 @@ export default function ScoresPage() {
                   trackCounts={chartInfo.trackCounts}
                   chartScores={chartInfo.chartScores}
                   onSelectScore={handleSelectChartScore}
+                  onDeleted={() => {
+                    setSelectedId(undefined);
+                    if (openId !== null) nav(-1);
+                  }}
                 />
                 <div className="row" style={{ marginTop: 16 }}>
                   <Link className="btn" to={chartPath(selected.score)}>

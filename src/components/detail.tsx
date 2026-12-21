@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import type { FullScore } from '../lib/db/dexie.ts';
+import { deleteScore, type FullScore } from '../lib/db/dexie.ts';
 import { formatFull } from '../lib/calc/dates.ts';
 import { toGraphPoint, graphDomain, type GraphPoint } from '../lib/numbers.ts';
 import {
@@ -23,14 +23,18 @@ export function ScoreDetail({
   trackCounts,
   chartScores,
   onSelectScore,
+  onDeleted,
 }: {
   item?: FullScore;
   config?: GameConfigData | null;
   trackCounts?: { chart: number; song: number } | null;
   chartScores?: FullScore[];
   onSelectScore?: (id: number) => void;
+  onDeleted?: (id: number) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [topSort, setTopSort] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO'>('SCORE');
   const sortedChartScores = useMemo(() => {
     if (!chartScores || chartScores.length === 0) return [];
@@ -66,6 +70,28 @@ export function ScoreDetail({
   const otherMisc = visible.misc.filter(
     (m) => !boolMiscKeys.has(m.key) && m.display !== 'Yes' && m.display !== 'No' && m.display !== '—' && m.display.trim() !== '',
   );
+  const byJudgmentKey = new Map(visible.judgments.map((j) => [j.key, j]));
+  const judgmentRows =
+    config?.judgments && config.judgments.length > 0
+      ? config.judgments.map((f) => {
+          const found = byJudgmentKey.get(f.key);
+          return { key: f.key, label: f.label, value: found?.value ?? '0', detailId: found?.detailId };
+        })
+      : visible.judgments;
+  const boolMiscShort = new Map(
+    (config?.misc ?? []).filter((f) => f.type === 'boolean').map((f) => [f.key, f.shortLabel || f.label]),
+  );
+  async function handleConfirmDelete() {
+    if (s.id == null) return;
+    setDeleting(true);
+    try {
+      await deleteScore(s.id);
+      setConfirmDelete(false);
+      onDeleted?.(s.id);
+    } finally {
+      setDeleting(false);
+    }
+  }
   return (
     <div className="detail">
       <div className="row detail-heading">
@@ -73,9 +99,36 @@ export function ScoreDetail({
           <h2 className="song">{s.songTitle}</h2>
           <div className="game">{item.gameName}</div>
         </div>
-        <button className="btn" onClick={() => setEditing(true)}>Edit score</button>
+        <div className="row" style={{ gap: 6 }}>
+          <button className="btn" onClick={() => setEditing(true)}>Edit score</button>
+          {s.id != null && (
+            <button className="btn danger" aria-label="Delete score" title="Delete score" onClick={() => setConfirmDelete(true)}>
+              <MaterialIcon name="delete" size={16} />
+            </button>
+          )}
+        </div>
       </div>
       {editing && <EditScoreDialog item={item} config={config} onClose={() => setEditing(false)} />}
+      {confirmDelete && (
+        <dialog
+          open
+          className="ritsu"
+          aria-modal="true"
+          aria-label="Delete score"
+          style={{ position: 'fixed', inset: 0, margin: 'auto', zIndex: 60 }}
+        >
+          <h2 style={{ marginTop: 0 }}>Delete score?</h2>
+          <p className="muted">
+            Remove <strong>{s.songTitle}</strong> from {item.gameName}? This cannot be undone.
+          </p>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" disabled={deleting} onClick={() => setConfirmDelete(false)}>Cancel</button>
+            <button className="btn danger" disabled={deleting} onClick={() => void handleConfirmDelete()}>
+              {deleting ? 'Deleting…' : 'Delete'}
+            </button>
+          </div>
+        </dialog>
+      )}
       <div className="hero-panel">
         {showRank && s.playRank !== '' && <div className="rank-badge">{s.playRank}</div>}
         <div>
@@ -108,13 +161,13 @@ export function ScoreDetail({
         <>
           <div className="section-label">Judgement Breakdown</div>
           <div className="stat-grid">
-            {visible.judgments.map((j, i) => (
+            {judgmentRows.map((j, i) => (
               <div className="stat" key={j.detailId ?? `${j.key}-${i}`}>
                 <div className="k">{j.label}</div>
                 <div className="v">{j.value}x</div>
               </div>
             ))}
-            {visible.judgments.length === 0 && <span className="muted">No judgements recorded.</span>}
+            {judgmentRows.length === 0 && <span className="muted">No judgements recorded.</span>}
           </div>
         </>
       )}
@@ -183,11 +236,19 @@ export function ScoreDetail({
                 showAccuracy ? `${es.accuracy.toFixed(2)}%` : null,
                 showCombo ? `${es.maxCombo}x` : null,
               ].filter(Boolean).join(' - ');
+              const rowAchs = entry.details
+                .filter((d) => boolMiscShort.has(d.key) && d.value.trim().toLowerCase() === 'true')
+                .map((d) => boolMiscShort.get(d.key)!);
               const content = (
                 <>
                   <span className="muted" style={{ minWidth: 24, textAlign: 'right' }}>#{idx + 1}</span>
                   <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                    <div style={{ fontSize: 13, fontWeight: isCurrent ? 700 : 500 }}>{meta}</div>
+                    <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 13, fontWeight: isCurrent ? 700 : 500 }}>{meta}</span>
+                      {rowAchs.map((a) => (
+                        <span key={a} className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{a}</span>
+                      ))}
+                    </div>
                     <div className="muted" style={{ fontSize: 11 }}>{formatFull(es.playTimestamp)}</div>
                   </span>
                 </>

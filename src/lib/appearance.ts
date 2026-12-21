@@ -32,16 +32,25 @@ export function loadAppearance(): AppearanceSettings {
   }
 }
 
+export const DEFAULT_LIGHT_ACCENT = '#088395';
+
+let systemListenerBound = false;
+
 export function applyAppearance(settings: AppearanceSettings): void {
   const root = document.documentElement;
-  const resolved =
-    settings.theme === 'system'
-      ? window.matchMedia('(prefers-color-scheme: light)').matches
-        ? 'light'
-        : 'dark'
-      : settings.theme;
+  const mq = window.matchMedia?.('(prefers-color-scheme: light)');
+  const resolved = settings.theme === 'system' ? (mq?.matches ? 'light' : 'dark') : settings.theme;
   root.dataset.theme = resolved;
-  root.style.setProperty('--accent', settings.accent);
+  const useLightDefault = resolved === 'light' && settings.accent.toLowerCase() === DEFAULT_ACCENT;
+  root.style.setProperty('--accent', useLightDefault ? DEFAULT_LIGHT_ACCENT : settings.accent);
+
+  if (mq && !systemListenerBound) {
+    systemListenerBound = true;
+    mq.addEventListener?.('change', () => {
+      const cur = loadAppearance();
+      if (cur.theme === 'system') applyAppearance(cur);
+    });
+  }
 
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (link) {
@@ -50,11 +59,15 @@ export function applyAppearance(settings: AppearanceSettings): void {
 }
 
 export function saveAppearance(settings: AppearanceSettings): void {
-  localStorage.setItem(APPEARANCE_KEY, JSON.stringify(settings));
+  try {
+    localStorage.setItem(APPEARANCE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota errors so live preview still applies.
+  }
   applyAppearance(settings);
 }
 
-/** Resize an uploaded image to a 64x64 PNG data URL for use as a custom favicon. */
+/** Resize an uploaded image (center-cropped square) to a 64x64 PNG data URL for use as a custom favicon. */
 export async function fileToFaviconDataUrl(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
@@ -69,7 +82,10 @@ export async function fileToFaviconDataUrl(file: File): Promise<string> {
     canvas.height = 64;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D unavailable');
-    ctx.drawImage(img, 0, 0, 64, 64);
+    const side = Math.min(img.width, img.height);
+    const sx = (img.width - side) / 2;
+    const sy = (img.height - side) / 2;
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, 64, 64);
     return canvas.toDataURL('image/png');
   } finally {
     URL.revokeObjectURL(url);

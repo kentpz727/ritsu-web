@@ -27,7 +27,7 @@ export function ScoreFormFields({
     <>
       <div className="row">
         <label style={{ fontSize: 12, minWidth: 150, flex: 1 }}>
-          playedAt
+          Play Date &amp; Time
           <input
             className="input"
             type="datetime-local"
@@ -37,7 +37,7 @@ export function ScoreFormFields({
           {errors.playedAt && <div style={errStyle}>{errors.playedAt}</div>}
         </label>
         <label style={{ fontSize: 12, minWidth: 150, flex: 1 }}>
-          songTitle
+          Song Title
           <input
             className="input"
             value={f.form.songTitle}
@@ -47,7 +47,7 @@ export function ScoreFormFields({
         </label>
         {f.showDiffName && (
           <label style={{ fontSize: 12, minWidth: 150, flex: 1 }}>
-            difficultyName
+            Difficulty
             <input
               className="input"
               value={f.form.difficultyName}
@@ -57,7 +57,7 @@ export function ScoreFormFields({
         )}
         {f.showLevel && (
           <label style={{ fontSize: 12, minWidth: 150, flex: 1 }}>
-            difficultyVal (level)
+            Level
             <input
               className="input"
               value={f.form.difficultyVal}
@@ -68,7 +68,7 @@ export function ScoreFormFields({
         )}
         {f.showScore && (
           <label style={{ fontSize: 12, minWidth: 150, flex: 1 }}>
-            totalScore
+            Score
             <input
               className="input"
               value={f.form.totalScore}
@@ -79,7 +79,7 @@ export function ScoreFormFields({
         )}
         {f.showCombo && !f.comboFallback && (
           <label style={{ fontSize: 12, minWidth: 150, flex: 1 }}>
-            maxCombo
+            Max Combo
             <input
               className="input"
               value={f.form.maxCombo}
@@ -90,7 +90,7 @@ export function ScoreFormFields({
         )}
         {f.showAccuracy && !f.computedMode && (
           <label style={{ fontSize: 12, minWidth: 150, flex: 1 }}>
-            accuracy
+            Accuracy (%)
             <input
               className="input"
               value={f.form.accuracy}
@@ -101,7 +101,7 @@ export function ScoreFormFields({
         )}
         {f.showRank && (
           <label style={{ fontSize: 12, minWidth: 150, flex: 1 }}>
-            playRank
+            Rank
             <input
               className="input"
               value={f.form.playRank}
@@ -118,7 +118,7 @@ export function ScoreFormFields({
           <div className="row">
             {[...(config.judgments ?? []), ...(config.metrics ?? [])].map((fld, i) => (
               <label key={`${fld.key}-${i}`} style={{ fontSize: 12, minWidth: 130, flex: 1 }}>
-                {fld.label} ({fld.key})
+                {fld.label}
                 <input
                   className="input"
                   value={f.dyn[fld.key] ?? ''}
@@ -143,7 +143,7 @@ export function ScoreFormFields({
                 </label>
               ) : (
                 <label key={`${fld.key}-${i}`} style={{ fontSize: 12, minWidth: 130, flex: 1 }}>
-                  {fld.label} ({fld.key})
+                  {fld.label}
                   <input
                     className="input"
                     value={f.dyn[fld.key] ?? ''}

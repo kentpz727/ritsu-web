@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FileButton } from '../components/FileButton.tsx';
 import { MaterialIcon } from '../components/Icon.tsx';
@@ -29,6 +29,8 @@ export default function OptionsPage() {
   const [msg, setMsg] = useState('');
   const [backupMsg, setBackupMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deleteAck, setDeleteAck] = useState(false);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
   async function runBackupAction(label: string, action: () => Promise<string>) {
     setBusy(true);
@@ -271,12 +273,8 @@ export default function OptionsPage() {
                 className="btn danger"
                 disabled={busy}
                 onClick={() => {
-                  if (confirm('Delete all scores? Export a JSON backup first if you want to keep them.')) {
-                    void runBackupAction('Delete', async () => {
-                      await clearAllData();
-                      return 'All scores deleted.';
-                    });
-                  }
+                  setDeleteAck(false);
+                  deleteDialogRef.current?.showModal();
                 }}
               >
                 <MaterialIcon name="delete" size={16} />
@@ -316,6 +314,43 @@ export default function OptionsPage() {
             <span>Open Debug tools</span>
           </Link>
         </SummaryCard>
+
+        <dialog
+          ref={deleteDialogRef}
+          className="ritsu"
+          aria-label="Clear All Data"
+          style={{ maxWidth: 420 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) deleteDialogRef.current?.close();
+          }}
+        >
+          <h2 style={{ marginTop: 0 }}>Clear All Data?</h2>
+          <p className="muted">
+            This permanently deletes all saved scores in this browser. Export a JSON backup first if you want to keep them.
+          </p>
+          <label className="row" style={{ gap: 8, marginBottom: 14, fontSize: 13 }}>
+            <input type="checkbox" checked={deleteAck} onChange={(e) => setDeleteAck(e.target.checked)} />
+            <span>I understand that this action cannot be undone.</span>
+          </label>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => deleteDialogRef.current?.close()}>
+              Cancel
+            </button>
+            <button
+              className="btn danger"
+              disabled={!deleteAck || busy}
+              onClick={() => {
+                deleteDialogRef.current?.close();
+                void runBackupAction('Delete', async () => {
+                  await clearAllData();
+                  return 'All scores deleted.';
+                });
+              }}
+            >
+              Delete Everything
+            </button>
+          </div>
+        </dialog>
     </div>
   );
 }

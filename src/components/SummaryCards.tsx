@@ -79,18 +79,12 @@ export interface TopGameEntry {
 export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limit?: number }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? games : games.slice(0, limit);
+  const remaining = Math.max(0, games.length - limit);
   return (
     <SummaryCard
       title="Top games"
       icon="games"
       subtitle={games.length > 0 ? `${games.length}` : undefined}
-      action={
-        games.length > limit ? (
-          <button className="more-link" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? 'Show less' : `See all (${games.length})`}
-          </button>
-        ) : undefined
-      }
     >
       {shown.map((g, i) => (
         <Link className="board-row board-row-link" key={`${g.configId}-${g.name}`} to={`/game/${g.configId}`}>
@@ -114,6 +108,18 @@ export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limi
         </Link>
       ))}
       {games.length === 0 && <OopsieState compact message="No plays in this period." />}
+      {remaining > 0 && (
+        <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
+          <button
+            type="button"
+            className="more-link"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? 'Show less' : `${remaining} More`}
+          </button>
+        </div>
+      )}
     </SummaryCard>
   );
 }
@@ -143,18 +149,12 @@ export function TopChartsCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? charts : charts.slice(0, limit);
+  const remaining = Math.max(0, charts.length - limit);
   return (
     <SummaryCard
       title={title}
       icon="library_music"
       subtitle={charts.length > 0 ? `${charts.length}` : undefined}
-      action={
-        charts.length > limit ? (
-          <button className="more-link" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? 'Show less' : `See all (${charts.length})`}
-          </button>
-        ) : undefined
-      }
     >
       {shown.map((c, i) => (
         <Link className="board-row board-row-link" key={c.key} to={c.to}>
@@ -174,6 +174,18 @@ export function TopChartsCard({
         </Link>
       ))}
       {charts.length === 0 && <OopsieState compact message={emptyMessage} />}
+      {remaining > 0 && (
+        <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
+          <button
+            type="button"
+            className="more-link"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? 'Show less' : `${remaining} More`}
+          </button>
+        </div>
+      )}
     </SummaryCard>
   );
 }

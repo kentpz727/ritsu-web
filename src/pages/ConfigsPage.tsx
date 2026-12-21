@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { listConfigs, listDeletedConfigs, setGameIcon, softDeleteConfig, restoreConfig, countScoresForConfig, upsertConfig, updateConfigDetails, downloadFile, type GameConfigRow } from '../lib/db/dexie.ts';
+import { db, listConfigs, listDeletedConfigs, setGameIcon, softDeleteConfig, restoreConfig, countScoresForConfig, upsertConfig, updateConfigDetails, downloadFile, type GameConfigRow } from '../lib/db/dexie.ts';
 import { formatConfigIssues, parseGameConfig, validateGameConfigJson, validateGameConfigObject, type ConfigField, type ConfigFieldType } from '../lib/config/types.ts';
 import { canConfirmDelete, configDeleteImpact } from '../lib/config/deleteImpact.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
@@ -275,34 +275,51 @@ export default function ConfigsPage() {
           <OopsieState compact message="No game configs yet. Add or import one above." />
         </div>
       )}
-      {(configs ?? []).map((c) => (
-        <div className="card" key={c.id}>
-          <div className="row">
-            {c.id != null && <GameIcon configId={c.id} label={c.gameName} size={60} icon={c.displayIcon ?? null} />}
-            <strong>{c.gameName}</strong>
-            <span className="muted">v{c.configVersion}</span>
-            <span style={{ flex: 1 }} />
-            <Link className="btn" to={`/editor/${c.id}`}>
-              <MaterialIcon name="edit" size={16} />
-              <span>Edit boxes</span>
-            </Link>
-            <button className="btn" onClick={() => openEdit(c)}>
-              <MaterialIcon name="settings" size={16} />
-              <span>Edit</span>
-            </button>
-            <button className="btn" onClick={() => {
-              downloadFile(`${c.gameName}.json`, c.configData);
-            }}>
-              <MaterialIcon name="upload" size={16} />
-              <span>Export</span>
-            </button>
-            <button className="btn danger" onClick={() => askDelete(c)}>
-              <MaterialIcon name="delete" size={16} />
-              <span>Delete</span>
-            </button>
+      {(configs ?? []).map((c) => {
+        let fieldSummary: string;
+        try {
+          const p = parseGameConfig(c.configData);
+          const j = p.judgments?.length ?? 0;
+          const m = p.metrics?.length ?? 0;
+          const mi = p.misc?.length ?? 0;
+          fieldSummary = `${j} judge · ${m} metric · ${mi} misc`;
+        } catch {
+          fieldSummary = 'Invalid JSON';
+        }
+        return (
+          <div className="card" key={c.id}>
+            <div className="row">
+              {c.id != null && <GameIcon configId={c.id} label={c.gameName} size={60} icon={c.displayIcon ?? null} />}
+              <span style={{ flex: 1, minWidth: 140 }}>
+                <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
+                  <strong>{c.gameName}</strong>
+                  <span className="muted">v{c.configVersion}</span>
+                </div>
+                <div className="muted" style={{ fontSize: 12 }}>{fieldSummary}</div>
+              </span>
+              <Link className="btn" to={`/editor/${c.id}`}>
+                <MaterialIcon name="edit" size={16} />
+                <span>Edit boxes</span>
+              </Link>
+              <button className="btn" onClick={() => openEdit(c)}>
+                <MaterialIcon name="settings" size={16} />
+                <span>Edit</span>
+              </button>
+              <button className="btn" onClick={() => {
+                const safeName = c.gameName.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_|_$/g, '') || 'config';
+                downloadFile(`${safeName}.json`, c.configData);
+              }}>
+                <MaterialIcon name="upload" size={16} />
+                <span>Export</span>
+              </button>
+              <button className="btn danger" onClick={() => askDelete(c)}>
+                <MaterialIcon name="delete" size={16} />
+                <span>Delete</span>
+              </button>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
       {(deletedConfigs ?? []).length > 0 && (
         <div className="card">
           <h2>Recently deleted</h2>
@@ -315,6 +332,23 @@ export default function ConfigsPage() {
               </span>
               <span style={{ flex: 1 }} />
               <button className="btn" onClick={() => c.id != null && undoDelete(c.id, c.gameName)}>Restore</button>
+              <button
+                className="btn danger"
+                onClick={async () => {
+                  if (c.id == null) return;
+                  if (!confirm(`Permanently delete "${c.gameName}"? This cannot be undone.`)) return;
+                  try {
+                    await db.game_configs.delete(c.id);
+                    if (lastDeleted?.id === c.id) setLastDeleted(null);
+                    setMsg(`Permanently deleted ${c.gameName}.`);
+                  } catch (e) {
+                    logError('config permanent delete', e, { configId: c.id });
+                    setMsg(`Could not delete: ${errorMessage(e)}`);
+                  }
+                }}
+              >
+                Delete permanently
+              </button>
             </div>
           ))}
         </div>

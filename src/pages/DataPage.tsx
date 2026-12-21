@@ -480,18 +480,23 @@ export default function DataPage() {
     });
   }
 
+  function summaryFilename() {
+    const slug = periodLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'all-time';
+    return `ritsu-${exportMode}-${slug}.png`;
+  }
+
   function downloadSummaryPng() {
     if (!summaryPreview) return;
     const a = document.createElement('a');
     a.href = summaryPreview.url;
-    a.download = `ritsu-summary-${Date.now()}.png`;
+    a.download = summaryFilename();
     a.click();
     setMsg('Summary PNG download started.');
   }
 
   async function shareSummaryPng() {
     if (!summaryPreview) return;
-    const file = new File([summaryPreview.blob], `ritsu-summary-${Date.now()}.png`, { type: 'image/png' });
+    const file = new File([summaryPreview.blob], summaryFilename(), { type: 'image/png' });
     if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ title: `Ritsu Web — ${periodLabel}`, files: [file] });

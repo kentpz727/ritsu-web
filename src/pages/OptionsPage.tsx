@@ -4,12 +4,17 @@ import { FileButton } from '../components/FileButton.tsx';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { SummaryCard } from '../components/SummaryCards.tsx';
 import {
-  ACCENT_PRESETS,
-  DEFAULT_ACCENT,
+  DEFAULT_APPEARANCE,
+  THEME_PRESETS,
+  contrastRatio,
   fileToFaviconDataUrl,
   loadAppearance,
+  resolveThemeMode,
+  resolveThemeVars,
   saveAppearance,
   type AppearanceSettings,
+  type PaletteMode,
+  type SurfaceStyle,
   type ThemeMode,
 } from '../lib/appearance.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
@@ -141,10 +146,10 @@ export default function OptionsPage() {
     <div style={{ maxWidth: 640 }}>
       <h1 className="page-title">Options</h1>
 
-        <SummaryCard title="Theme & Accent" icon="settings">
+        <SummaryCard title="Theme & Colors" icon="settings">
           <div style={{ marginBottom: 14 }}>
             <div className="muted" style={{ marginBottom: 6 }}>Theme mode</div>
-            <div className="row">
+            <div className="row" style={{ gap: 6 }}>
               {(['dark', 'light', 'system'] as ThemeMode[]).map((mode) => (
                 <button
                   key={mode}
@@ -158,47 +163,185 @@ export default function OptionsPage() {
             </div>
           </div>
 
-          <div>
-            <div className="muted" style={{ marginBottom: 6 }}>Accent color</div>
-            <div className="row">
-              {ACCENT_PRESETS.map((p) => (
+          <div style={{ marginBottom: 14 }}>
+            <div className="muted" style={{ marginBottom: 6 }}>Color palette</div>
+            <div className="row" style={{ gap: 6 }}>
+              {([
+                ['default', 'Default Ritsu'],
+                ['preset', 'Presets'],
+                ['custom', 'Custom'],
+              ] as Array<[PaletteMode, string]>).map(([id, label]) => (
                 <button
-                  key={p.value}
+                  key={id}
                   className="more-link"
-                  aria-pressed={settings.accent.toLowerCase() === p.value}
-                  onClick={() => update({ accent: p.value })}
+                  aria-pressed={settings.palette === id}
+                  onClick={() => update({ palette: id })}
                 >
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      display: 'inline-block',
-                      width: 10,
-                      height: 10,
-                      borderRadius: 99,
-                      background: p.value,
-                      marginRight: 6,
-                    }}
-                  />
-                  {p.name}
+                  {label}
                 </button>
               ))}
-              <label className="more-link" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <span>Custom</span>
-                <input
-                  type="color"
-                  aria-label="Custom accent color"
-                  value={settings.accent}
-                  onChange={(e) => update({ accent: e.target.value })}
-                  style={{ width: 22, height: 18, padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}
-                />
-              </label>
-              {settings.accent !== DEFAULT_ACCENT && (
-                <button className="btn" onClick={() => update({ accent: DEFAULT_ACCENT })}>
-                  Reset accent
-                </button>
-              )}
             </div>
           </div>
+
+          {settings.palette !== 'default' && (
+            <div style={{ marginBottom: 14 }}>
+              <div className="muted" style={{ marginBottom: 6 }}>Surface tint</div>
+              <div className="row" style={{ gap: 6 }}>
+                {([
+                  ['tinted', 'Tinted'],
+                  ['neutral', 'Neutral'],
+                ] as Array<[SurfaceStyle, string]>).map(([id, label]) => (
+                  <button
+                    key={id}
+                    className="more-link"
+                    aria-pressed={settings.surfaceStyle === id}
+                    onClick={() => update({ surfaceStyle: id })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {settings.palette === 'preset' && (
+            <div style={{ marginBottom: 14 }}>
+              <div className="muted" style={{ marginBottom: 6 }}>Choose preset</div>
+              <div className="theme-swatch-grid">
+                {THEME_PRESETS.map((p) => {
+                  const previewMode = resolveThemeMode(settings.theme);
+                  const preview = resolveThemeVars({ ...settings, palette: 'preset', presetId: p.id }, previewMode);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="theme-swatch"
+                      aria-pressed={settings.presetId === p.id}
+                      onClick={() => update({ palette: 'preset', presetId: p.id })}
+                    >
+                      <span className="row" style={{ gap: 4 }}>
+                        <span style={{ width: 18, height: 18, borderRadius: 5, background: preview['--bg'], border: '1px solid var(--line)' }} />
+                        <span style={{ width: 18, height: 18, borderRadius: 5, background: preview['--card'], border: '1px solid var(--line)' }} />
+                        <span style={{ width: 18, height: 18, borderRadius: 99, background: preview['--accent'] }} />
+                        <span style={{ width: 14, height: 14, borderRadius: 99, background: preview['--rank'] }} />
+                      </span>
+                      <span>{p.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {settings.palette === 'custom' && (
+            <div className="row" style={{ gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
+              <label className="more-link" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="color"
+                  aria-label="Custom dark mode color"
+                  value={settings.customDark}
+                  onChange={(e) => update({ palette: 'custom', customDark: e.target.value })}
+                  style={{ width: 24, height: 20, padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}
+                />
+                <span>Dark: <code>{settings.customDark}</code></span>
+              </label>
+              <label className="more-link" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="color"
+                  aria-label="Custom light mode color"
+                  value={settings.customLight}
+                  onChange={(e) => update({ palette: 'custom', customLight: e.target.value })}
+                  style={{ width: 24, height: 20, padding: 0, border: 0, background: 'transparent', cursor: 'pointer' }}
+                />
+                <span>Light: <code>{settings.customLight}</code></span>
+              </label>
+            </div>
+          )}
+
+          {(() => {
+            const mode = resolveThemeMode(settings.theme);
+            const pv = resolveThemeVars(settings, mode);
+            const ratio = contrastRatio(pv['--accent'], mode === 'light' ? pv['--panel'] : pv['--bg']);
+            return (
+              <div style={{ marginBottom: 12 }}>
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                  <span className="muted">Preview ({mode})</span>
+                  <span className="muted" style={{ fontSize: 11 }}>Accent contrast {ratio.toFixed(1)}:1</span>
+                </div>
+                <div className="theme-preview" style={{ background: pv['--bg'], borderColor: pv['--line'], color: pv['--text'] }}>
+                  <div
+                    className="row"
+                    style={{
+                      background: pv['--panel'],
+                      border: `1px solid ${pv['--line']}`,
+                      borderRadius: 10,
+                      padding: '8px 10px',
+                      gap: 10,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 8,
+                        background: pv['--card'],
+                        color: pv['--rank'],
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flex: 'none',
+                      }}
+                    >
+                      S
+                    </span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, fontWeight: 650 }}>Sample Chart</div>
+                      <div className="row" style={{ gap: 5, marginTop: 2 }}>
+                        <span style={{ background: pv['--rank'], color: mode === 'light' ? '#fff' : '#000', borderRadius: 5, padding: '1px 6px', fontSize: 10, fontWeight: 600 }}>
+                          Master
+                        </span>
+                        <span style={{ border: `1px solid ${pv['--accent']}`, color: pv['--accent'], borderRadius: 5, padding: '0px 5px', fontSize: 10, fontWeight: 700 }}>
+                          FC
+                        </span>
+                        <span style={{ color: pv['--muted'], fontSize: 11 }}>99.12%</span>
+                      </div>
+                    </span>
+                    <span
+                      style={{
+                        background: pv['--accent'],
+                        color: pv['--accent-fg'],
+                        borderRadius: 8,
+                        padding: '5px 10px',
+                        fontSize: 12,
+                        fontWeight: 650,
+                        flex: 'none',
+                      }}
+                    >
+                      Action
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {(settings.palette !== 'default' || settings.theme !== 'dark' || settings.surfaceStyle !== 'tinted') && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => update({
+                theme: DEFAULT_APPEARANCE.theme,
+                palette: DEFAULT_APPEARANCE.palette,
+                presetId: DEFAULT_APPEARANCE.presetId,
+                customDark: DEFAULT_APPEARANCE.customDark,
+                customLight: DEFAULT_APPEARANCE.customLight,
+                surfaceStyle: DEFAULT_APPEARANCE.surfaceStyle,
+              })}
+            >
+              Reset theme
+            </button>
+          )}
         </SummaryCard>
 
         <SummaryCard title="Custom App Icon" icon="photo_library" subtitle="Tab & bookmark icon">

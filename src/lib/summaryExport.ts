@@ -106,7 +106,7 @@ function drawGameIcon(
 
 function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0, '#0a1c30');
+  grad.addColorStop(0, COLORS.panel);
   grad.addColorStop(1, COLORS.bg);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);

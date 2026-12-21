@@ -8,6 +8,7 @@
   --muted: #aabed0;
   --faint: #92a9bf;
   --accent: #5df3ff;
+  --accent-fg: #081625;
   --rank: #7ed8fa;
   --good: #6eeb5e;
   --danger: #ff9b9b;
@@ -24,6 +25,7 @@
   --muted: #455e76;
   --faint: #5c748b;
   --accent: #088395;
+  --accent-fg: #ffffff;
   --rank: #0d6ebd;
   --good: #218c18;
   --danger: #c62828;
@@ -253,7 +255,7 @@ a { color: var(--accent); }
 }
 .bottomnav a:hover, .bottomnav a[aria-current="page"] { background: var(--card); color: var(--text); }
 .bottomnav a.import-nav { color: var(--accent); }
-.bottomnav a.import-nav[aria-current="page"] { background: var(--accent); color: var(--bg); }
+.bottomnav a.import-nav[aria-current="page"] { background: var(--accent); color: var(--accent-fg); }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -263,7 +265,7 @@ a { color: var(--accent); }
 }
 .btn:hover:not(:disabled) { border-color: var(--accent); background: var(--card-soft); }
 .btn:active:not(:disabled) { transform: scale(0.98); }
-.btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 650; }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 650; }
 .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.06); }
 .btn.danger { color: var(--danger); }
 a.btn { display: inline-flex; text-decoration: none; }
@@ -332,6 +334,26 @@ kbd { background: var(--card); border: 1px solid var(--line); padding: 1px 6px; 
 .toast-error { border-left-color: #ff8d8d; }
 .toast-success { border-left-color: var(--good); }
 .toast .btn { padding: 2px 8px; font-size: 11px; }
+
+.theme-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 8px;
+}
+.theme-swatch {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
+  color: var(--text); font: inherit; font-size: 12px; font-weight: 550;
+  cursor: pointer; text-align: left;
+  transition: border-color 140ms ease, transform 90ms ease;
+}
+.theme-swatch:hover { border-color: var(--accent); }
+.theme-swatch:active { transform: scale(0.98); }
+.theme-swatch[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.theme-preview {
+  border-radius: 12px; border: 1px solid var(--line);
+  padding: 12px; display: grid; gap: 10px;
+}
 
 @media (max-width: 1000px), (pointer: coarse) {
   .btn, .more-link, .icon-btn, .tools-nav a, .tools-nav button, .engine-options label { min-height: 44px; }

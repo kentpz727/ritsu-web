@@ -19,9 +19,14 @@
       try {
         var s = JSON.parse(localStorage.getItem('ritsu_appearance_v1') || 'null');
         if (s) {
-          var t = s.theme === 'system' ? (matchMedia('(prefers-color-scheme:light)').matches ? 'light' : 'dark') : s.theme;
-          if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-          if (s.accent) document.documentElement.style.setProperty('--accent', s.accent);
+          var t = s.theme === 'system' ? (matchMedia('(prefers-color-scheme:light)').matches ? 'light' : 'dark') : (s.theme === 'light' ? 'light' : 'dark');
+          document.documentElement.dataset.theme = t;
+          var v = s.resolvedVars && s.resolvedVars[t];
+          if (v) {
+            for (var k in v) {
+              if (Object.prototype.hasOwnProperty.call(v, k)) document.documentElement.style.setProperty(k, v[k]);
+            }
+          }
           if (s.customFavicon) document.querySelector('link[rel="icon"]').href = s.customFavicon;
         }
       } catch (e) {}

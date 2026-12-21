@@ -57,18 +57,20 @@ export function ScoreListItem({
       <GameIcon configId={item.score.configId} label={s.songTitle} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'nowrap' }}>
+          {showRank && s.playRank && <span className="rank-pill">{s.playRank}</span>}
           <span
             className="t1"
             style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '0 1 auto' }}
           >
             {s.songTitle}
           </span>
-          {showRank && s.playRank && <span className="rank-pill">{s.playRank}</span>}
+        </div>
+        <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 1 }}>
+          <span className="t2">{item.gameName}</span>
           {achievements.map((a) => (
             <span key={a} className="ach-pill" style={{ flex: 'none' }}>{a}</span>
           ))}
         </div>
-        <div className="t2">{item.gameName}</div>
         <div className="t2">{segments.join(' - ')}</div>
         <div className="t3">{timeAgo(s.playTimestamp)}, {formatPlayTime(s.playTimestamp)}</div>
       </span>

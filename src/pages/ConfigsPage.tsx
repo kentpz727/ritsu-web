@@ -26,10 +26,10 @@ export default function ConfigsPage() {
   const [editVersion, setEditVersion] = useState('1');
   const [editUseRankOcr, setEditUseRankOcr] = useState(true);
   const [editUseAccuracyOcr, setEditUseAccuracyOcr] = useState(false);
-  const [editMisc, setEditMisc] = useState<Array<{ key: string; label: string; shortLabel?: string; type: 'boolean' | 'string' }>>([]);
+  const [editMisc, setEditMisc] = useState<Array<{ key: string; label: string; shortLabel?: string; type: 'boolean' | 'text' }>>([]);
   const [newMiscKey, setNewMiscKey] = useState('');
   const [newMiscLabel, setNewMiscLabel] = useState('');
-  const [newMiscType, setNewMiscType] = useState<'boolean' | 'string'>('boolean');
+  const [newMiscType, setNewMiscType] = useState<'boolean' | 'text'>('boolean');
   const [editJson, setEditJson] = useState('');
   const [editIcon, setEditIcon] = useState<Blob | null>(null);
   const [editErr, setEditErr] = useState('');
@@ -115,7 +115,7 @@ export default function ConfigsPage() {
           key: m.key,
           label: m.label,
           ...(m.shortLabel ? { shortLabel: m.shortLabel } : {}),
-          type: m.type === 'boolean' ? 'boolean' : 'string',
+          type: m.type === 'boolean' ? 'boolean' : 'text',
         })),
       );
       setNewMiscKey('');
@@ -157,7 +157,7 @@ export default function ConfigsPage() {
               key: typeof m.key === 'string' ? m.key : '',
               label: typeof m.label === 'string' ? m.label : '',
               ...(typeof m.shortLabel === 'string' && m.shortLabel ? { shortLabel: m.shortLabel } : {}),
-              type: m.type === 'boolean' ? 'boolean' : 'string',
+              type: m.type === 'boolean' ? 'boolean' : 'text',
             })),
         );
       }
@@ -549,10 +549,10 @@ export default function ConfigsPage() {
                   style={{ maxWidth: 118, fontSize: 12 }}
                   aria-label="Misc field type"
                   value={newMiscType}
-                  onChange={(e) => setNewMiscType(e.target.value === 'string' ? 'string' : 'boolean')}
+                  onChange={(e) => setNewMiscType(e.target.value === 'text' ? 'text' : 'boolean')}
                 >
                   <option value="boolean">Achievement</option>
-                  <option value="string">Text</option>
+                  <option value="text">Text</option>
                 </select>
                 <button
                   className="btn"

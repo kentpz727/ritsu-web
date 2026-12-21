@@ -65,6 +65,7 @@ export interface TopGameEntry {
   name: string;
   configId: number;
   plays: number;
+  achievements?: Record<string, number>;
 }
 
 export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limit?: number }) {
@@ -89,6 +90,15 @@ export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limi
           <GameIcon configId={g.configId} label={g.name} size={44} />
           <span style={{ flex: 1, minWidth: 0 }}>
             <div className="mini">{g.name}</div>
+            {g.achievements && Object.keys(g.achievements).length > 0 && (
+              <div className="row" style={{ gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
+                {Object.entries(g.achievements).map(([k, v]) => (
+                  <span key={k} className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>
+                    {v} {k}
+                  </span>
+                ))}
+              </div>
+            )}
           </span>
           <span className="mini-sub" style={{ whiteSpace: 'nowrap' }}>
             {g.plays} {g.plays === 1 ? 'play' : 'plays'}

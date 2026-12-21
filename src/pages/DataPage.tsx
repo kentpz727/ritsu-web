@@ -231,16 +231,26 @@ export default function DataPage() {
   }, [all]);
 
   const games = useMemo(() => {
-    const m = new Map<string, { plays: number; configId: number }>();
+    const m = new Map<string, { plays: number; configId: number; achievements: Record<string, number> }>();
     for (const f of period.list) {
-      const e = m.get(f.gameName) ?? { plays: 0, configId: f.score.configId };
+      const e = m.get(f.gameName) ?? { plays: 0, configId: f.score.configId, achievements: {} };
       e.plays++;
+      const cfg = configMap?.get(f.score.configId);
+      const boolMisc = new Map(
+        (cfg?.misc ?? []).filter((x) => x.type === 'boolean').map((x) => [x.key, x.shortLabel || x.label]),
+      );
+      for (const d of f.details) {
+        const lbl = boolMisc.get(d.key);
+        if (lbl && d.value.trim().toLowerCase() === 'true') {
+          e.achievements[lbl] = (e.achievements[lbl] ?? 0) + 1;
+        }
+      }
       m.set(f.gameName, e);
     }
     return [...m.entries()]
       .sort((a, b) => b[1].plays - a[1].plays)
-      .map(([name, info]) => ({ name, configId: info.configId, plays: info.plays }));
-  }, [period]);
+      .map(([name, info]) => ({ name, configId: info.configId, plays: info.plays, achievements: info.achievements }));
+  }, [period, configMap]);
 
   const charts = useMemo(() => {
     const m = new Map<string, { plays: number; game: string; configId: number; label: string; to: string }>();

@@ -28,19 +28,19 @@ export default function ChartDetailsPage() {
       ),
     [all, configId, songTitle, diffName, diffVal],
   );
-  const others = useMemo(
-    () => {
-      const unique = new Map<string, (typeof all)[number]>();
-      for (const f of all) {
-        const s = f.score;
-        if (String(s.configId) !== configId || s.songTitle !== songTitle) continue;
-        if (s.difficultyName === diffName && s.difficultyVal === diffVal) continue;
-        unique.set(chartPath(s), f);
-      }
-      return [...unique.entries()];
-    },
-    [all, configId, songTitle, diffName, diffVal],
-  );
+  const others = useMemo(() => {
+    const unique = new Map<string, { row: (typeof all)[number]; plays: number }>();
+    for (const f of all) {
+      const s = f.score;
+      if (String(s.configId) !== configId || s.songTitle !== songTitle) continue;
+      if (s.difficultyName === diffName && s.difficultyVal === diffVal) continue;
+      const p = chartPath(s);
+      const cur = unique.get(p) ?? { row: f, plays: 0 };
+      cur.plays++;
+      unique.set(p, cur);
+    }
+    return [...unique.entries()].sort((a, b) => a[1].row.score.difficultySortValue - b[1].row.score.difficultySortValue);
+  }, [all, configId, songTitle, diffName, diffVal]);
   // Android ChartDetailsScreen parity: rankings sort by metric desc (default Score).
   const [sortMode, setSortMode] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO'>('SCORE');
   const sortedRows = useMemo(() => {
@@ -55,10 +55,16 @@ export default function ChartDetailsPage() {
       }));
   }, [rows, sortMode]);
 
-  const series = useMemo(
-    () => [{ name: `${songTitle} [${diffName} ${diffVal}]`, scores: rows.map((r) => r.score) }],
-    [songTitle, diffName, diffVal, rows],
-  );
+  const series = useMemo(() => {
+    const dn = diffName.trim();
+    const dv = diffVal.trim();
+    const diff = [
+      dn && dn.toLowerCase() !== 'unknown' ? dn : '',
+      dv && dv !== '0' && dv !== '0.0' ? dv : '',
+    ].filter(Boolean).join(' ');
+    const name = diff ? `${songTitle} [${diff}]` : songTitle;
+    return [{ name, scores: rows.map((r) => r.score) }];
+  }, [songTitle, diffName, diffVal, rows]);
 
   return (
     <div className="split">
@@ -106,14 +112,15 @@ export default function ChartDetailsPage() {
         {others.length > 0 && (
           <SummaryCard title="Other difficulties" icon="library_music">
             <div className="row">
-              {others.map(([path, r]) => {
+              {others.map(([path, { row: r, plays }]) => {
                 const dn = r.score.difficultyName.trim();
                 const hasDn = dn !== '' && dn.toLowerCase() !== 'unknown';
                 const dv = r.score.difficultyVal.trim();
-                const label = [hasDn ? `[${dn}]` : '', dv].filter(Boolean).join(' ');
+                const hasDv = dv !== '' && dv !== '0' && dv !== '0.0';
+                const label = [hasDn ? `[${dn}]` : '', hasDv ? dv : ''].filter(Boolean).join(' ');
                 return (
                   <Link className="btn" key={path} to={path}>
-                    {label || 'Other chart'}
+                    {label || 'Other chart'} <span className="muted">({plays})</span>
                   </Link>
                 );
               })}

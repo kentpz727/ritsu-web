@@ -89,6 +89,13 @@ export default function BoxEditorPage() {
         rect={rect}
         cursor={ed.cursor}
         canvasRef={ed.canvasRef}
+        canEyedrop={(() => {
+          if (!cfg || FIELD_KEYS.includes(sel)) return false;
+          const [cat, idx] = sel.split(':');
+          const list = cat === 'Judgment' ? cfg.judgments : cat === 'Metric' ? cfg.metrics : cfg.misc;
+          return list?.[Number(idx)]?.type === 'boolean';
+        })()}
+        onSampleColor={ed.sampleColorAt}
         onKeyDown={ed.onCanvasKeyDown}
         onPointerDown={ed.onPointerDown}
         onPointerMove={ed.onPointerMove}

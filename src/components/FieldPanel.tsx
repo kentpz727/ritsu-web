@@ -106,6 +106,18 @@ export function FieldPanel({ ed }: { ed: BoxEditorController }) {
                 />
               </label>
               <label style={{ fontSize: 11 }}>
+                Category
+                <select
+                  className="input"
+                  value={cat}
+                  onChange={(e) => ed.moveField(cat, i, e.target.value as 'Judgment' | 'Metric' | 'Misc')}
+                >
+                  <option value="Judgment">Judgment</option>
+                  <option value="Metric">Metric</option>
+                  <option value="Misc">Misc</option>
+                </select>
+              </label>
+              <label style={{ fontSize: 11 }}>
                 Type
                 <select
                   className="input"
@@ -117,6 +129,50 @@ export function FieldPanel({ ed }: { ed: BoxEditorController }) {
                   <option value="boolean">boolean</option>
                 </select>
               </label>
+              {f.type === 'boolean' && (
+                <>
+                  <label style={{ fontSize: 11, maxWidth: 96 }} title="Achievement abbreviation (e.g. FC, AP)">
+                    Abbrev
+                    <input
+                      className="input"
+                      placeholder="e.g. FC"
+                      value={f.shortLabel ?? ''}
+                      onChange={(e) => ed.updateField(cat, i, { shortLabel: e.target.value || undefined })}
+                    />
+                  </label>
+                  <label style={{ fontSize: 11 }} title="Target color for boolean pixel detection">
+                    Target color
+                    <input
+                      className="input"
+                      type="color"
+                      style={{ width: 44, height: 34, padding: 2 }}
+                      value={
+                        f.targetColor != null
+                          ? `#${((f.targetColor >>> 0) & 0xffffff).toString(16).padStart(6, '0')}`
+                          : '#ffffff'
+                      }
+                      onChange={(e) => {
+                        const rgb = Number.parseInt(e.target.value.slice(1), 16);
+                        if (Number.isFinite(rgb)) {
+                          ed.updateField(cat, i, { targetColor: ((0xff << 24) | rgb) | 0 });
+                        }
+                      }}
+                    />
+                  </label>
+                  <label style={{ fontSize: 11, minWidth: 110 }} title="Color match threshold (0.0 – 1.0)">
+                    Threshold: {(f.threshold ?? 0.1).toFixed(2)}
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      style={{ display: 'block', width: '100%' }}
+                      value={f.threshold ?? 0.1}
+                      onChange={(e) => ed.updateField(cat, i, { threshold: Number(e.target.value) })}
+                    />
+                  </label>
+                </>
+              )}
               {cat === 'Judgment' && (
                 <label style={{ fontSize: 11, maxWidth: 90 }}>
                   Weight

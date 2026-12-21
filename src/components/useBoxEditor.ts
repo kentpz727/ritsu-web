@@ -57,6 +57,8 @@ export interface BoxEditorController {
   onCanvasKeyDown: (e: React.KeyboardEvent<HTMLCanvasElement>) => void;
   save: () => Promise<void>;
   updateField: (cat: ConfigCategory, idx: number, patch: Partial<ConfigField>) => void;
+  moveField: (fromCat: ConfigCategory, idx: number, toCat: ConfigCategory) => void;
+  sampleColorAt: (e: React.PointerEvent<HTMLCanvasElement>) => void;
   deleteField: (cat: ConfigCategory, idx: number) => void;
   addField: () => void;
   clearSlot: (key: string) => void;
@@ -417,6 +419,42 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
     saveDraft(next);
   }
 
+  function moveField(fromCat: ConfigCategory, idx: number, toCat: ConfigCategory) {
+    if (!cfg || fromCat === toCat) return;
+    const fromKey = listKeyOf(fromCat);
+    const toKey = listKeyOf(toCat);
+    const fromList = [...(cfg[fromKey] ?? [])];
+    const target = fromList[idx];
+    if (!target) return;
+    fromList.splice(idx, 1);
+    const toList = [...(cfg[toKey] ?? []), target];
+    const next = { ...cfg, [fromKey]: fromList, [toKey]: toList };
+    setSel(`${toCat}:${toList.length - 1}`);
+    void persist(next);
+  }
+
+  function sampleColorAt(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!img || !cfg || FIELD_KEYS.includes(sel)) return;
+    const [cat, idxStr] = sel.split(':');
+    const idx = Number(idxStr);
+    const field = (cfg[listKeyOf(cat)] ?? [])[idx];
+    if (!field || field.type !== 'boolean') return;
+    const norm = toNorm(e);
+    const px = Math.min(img.naturalWidth - 1, Math.max(0, Math.floor(norm.x * img.naturalWidth)));
+    const py = Math.min(img.naturalHeight - 1, Math.max(0, Math.floor(norm.y * img.naturalHeight)));
+    const off = document.createElement('canvas');
+    off.width = 1;
+    off.height = 1;
+    const ctx = off.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(img, px, py, 1, 1, 0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    const argb = ((0xff << 24) | (r << 16) | (g << 8) | b) | 0; // signed 32-bit int (Android parity)
+    const hex = `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+    updateField(cat as ConfigCategory, idx, { targetColor: argb });
+    setMsg(`Sampled color: ${hex} for "${field.label}"`);
+  }
+
   function deleteField(cat: ConfigCategory, idx: number) {
     if (!cfg) return;
     const target = (cfg[listKeyOf(cat)] ?? [])[idx];
@@ -519,6 +557,8 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
     onCanvasKeyDown,
     save,
     updateField,
+    moveField,
+    sampleColorAt,
     deleteField,
     addField,
     clearSlot,

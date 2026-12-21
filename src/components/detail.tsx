@@ -760,7 +760,11 @@ export function MetricGraph({
       {controls}
       {legend}
       {vals.length === 0 ? (
-        <p className="muted">No plays recorded yet.</p>
+        <p className="muted">
+          {prepared.some((s) => s.points.length > 0)
+            ? 'No series visible — toggle a legend item above.'
+            : 'No plays recorded yet.'}
+        </p>
       ) : (
         <>
           {renderSvg(1)}
@@ -797,6 +801,7 @@ export function MetricGraph({
               </button>
             </div>
           </div>
+          {controls}
           {legend}
           <div style={{ overflowX: 'auto', border: '1px solid var(--line)', borderRadius: 8, padding: 8 }}>
             {renderSvg(zoom)}

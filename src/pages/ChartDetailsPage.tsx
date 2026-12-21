@@ -248,7 +248,7 @@ export default function ChartDetailsPage() {
         )}
         {metricSeries.length > 0 && (
           <SummaryCard title="Metric Breakdown" icon="auto_graph">
-            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} />
+            <BreakdownGraph series={metricSeries} label="Metric Breakdown" decimals={1} allowNormalize={false} />
           </SummaryCard>
         )}
       </section>

@@ -187,8 +187,9 @@ a { color: var(--accent); }
 }
 .ach-pill {
   display: inline-block; border-radius: 6px; padding: 1px 7px;
-  background: rgba(110, 235, 94, 0.16); border: 1px solid var(--good);
-  color: var(--good); font-size: 10px; font-weight: 700; line-height: 1.4;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent); font-size: 10px; font-weight: 700; line-height: 1.4;
 }
 .section-label { color: var(--text); font-size: 16px; font-weight: 600; margin: 16px 0 8px; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
@@ -276,7 +277,7 @@ table.data th, table.data td { text-align: left; padding: 6px 8px; border-bottom
 dialog.ritsu { background: var(--bg); color: var(--text); border: 1px solid var(--card); border-radius: 8px; padding: 20px; max-width: 560px; width: calc(100vw - 48px); }
 dialog.ritsu::backdrop { background: rgba(0,0,0,.52); }
 
-.line-chart { width: 100%; height: 160px; background: var(--panel); border-radius: 8px; }
+.line-chart { width: 100%; height: auto; display: block; background: var(--panel); border-radius: 8px; }
 .progress { height: 2px; background: var(--text); margin-top: 6px; }
 .engine-options { min-width: 0; margin: 16px 0 0; border: 1px solid var(--line); border-radius: var(--radius); }
 .engine-options label { display: flex; gap: 6px; align-items: center; font-size: 14px; }

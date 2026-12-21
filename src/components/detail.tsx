@@ -551,21 +551,17 @@ export function MetricGraph({
   const PT = 12;
   const PR = 12;
   const ih = H - PT - PB;
-  // Every dot gets its own slot in chronological order, so plays sharing a
-  // timestamp sit next to each other instead of stacking: improvement stays visible.
-  // Y rescales to the visible lines.
-  const order = real
-    .flatMap((s, si) => s.points.map((p, pi) => ({ si, pi, ts: p.playTimestamp })))
-    .sort((a, b) => a.ts - b.ts || a.si - b.si || a.pi - b.pi);
-  const slotOf = new Map<string, number>();
-  order.forEach((d, k) => slotOf.set(`${d.si}:${d.pi}`, k));
-  const nDots = order.length;
+  // Group X positions by unique chronological timestamp so points sharing the
+  // same play timestamp align vertically instead of smearing horizontally.
+  const uniqueTs = [...new Set(real.flatMap((s) => s.points.map((p) => p.playTimestamp)))].sort((a, b) => a - b);
+  const tsIndex = new Map<number, number>();
+  uniqueTs.forEach((ts, k) => tsIndex.set(ts, k));
+  const nSlots = uniqueTs.length;
   const vals = visible.flatMap((s) => s.points.map((p) => plotVal(s.name, p)));
   const { min, max } = normalized
     ? { min: 0, max: 100 }
     : graphDomain(vals, active === 'accuracy' ? 'accuracy' : 'score');
   const span = max - min || 1;
-  const realTs = order.map((d) => d.ts);
   const y = (v: number) => PT + (1 - (v - min) / span) * ih;
   const flat = real
     .flatMap((s) => s.points.map((p) => ({ ts: p.playTimestamp, v: rawMetricOf(p) })))
@@ -578,18 +574,8 @@ export function MetricGraph({
   function renderSvg(zoomFactor: number, inDialog = false) {
     const plotW = Math.round(W * zoomFactor);
     const curIW = plotW - PL - PR;
-    const curX = (si: number, pi: number) =>
-      PL + (nDots > 1 ? ((slotOf.get(`${si}:${pi}`) ?? 0) / (nDots - 1)) * curIW : curIW / 2);
-    const curRankX = (ts: number) => {
-      let lo = 0;
-      let hi = realTs.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (realTs[mid] < ts) lo = mid + 1;
-        else hi = mid;
-      }
-      return PL + (nDots > 1 ? (Math.min(lo, nDots - 1) / (nDots - 1)) * curIW : curIW / 2);
-    };
+    const curX = (ts: number) =>
+      PL + (nSlots > 1 ? ((tsIndex.get(ts) ?? 0) / (nSlots - 1)) * curIW : curIW / 2);
     return (
       <svg
         className="line-chart"
@@ -598,8 +584,8 @@ export function MetricGraph({
         aria-label={`${label} (${active}${normalized ? ', normalized' : ''})`}
         style={
           zoomFactor > 1
-            ? { width: plotW, minWidth: plotW, height: inDialog ? 240 : 180, display: 'block' }
-            : { width: '100%', height: inDialog ? 240 : 160, display: 'block' }
+            ? { width: plotW, minWidth: plotW, height: inDialog ? 240 : 'auto', display: 'block' }
+            : { width: '100%', height: inDialog ? 240 : 'auto', display: 'block' }
         }
       >
         {ticks.map((t, i) => (
@@ -608,14 +594,15 @@ export function MetricGraph({
             <text x={PL - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--muted)">{fmtAxis(t)}</text>
           </g>
         ))}
-        {real.map((s, si) => {
-          const path = s.points.map((p, pi) => `${curX(si, pi)},${y(plotVal(s.name, p))}`).join(' ');
+        {real.map((s) => {
+          const path = s.points.map((p) => `${curX(p.playTimestamp)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
               {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={2} />}
               {s.points.map((p, pi) => {
                 const rawVal = rawMetricOf(p);
                 const normVal = plotVal(s.name, p);
+                const cx = curX(p.playTimestamp);
                 const isSel = selected?.seriesName === s.name && selected.ts === p.playTimestamp && selected.rawVal === rawVal;
                 return (
                   <g
@@ -630,9 +617,9 @@ export function MetricGraph({
                     }
                   >
                     {isSel && (
-                      <circle cx={curX(si, pi)} cy={y(normVal)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
+                      <circle cx={cx} cy={y(normVal)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
                     )}
-                    <circle cx={curX(si, pi)} cy={y(normVal)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
+                    <circle cx={cx} cy={y(normVal)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
                       <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.playTimestamp)}: ${fmtRaw(rawVal)}`}</title>
                     </circle>
                   </g>
@@ -642,7 +629,7 @@ export function MetricGraph({
           );
         })}
         {synth.map((s) => {
-          const path = s.points.map((p) => `${curRankX(p.playTimestamp)},${y(plotVal(s.name, p))}`).join(' ');
+          const path = s.points.map((p) => `${curX(p.playTimestamp)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
               {s.points.length > 1 && (
@@ -651,12 +638,12 @@ export function MetricGraph({
             </g>
           );
         })}
-        {order.length > 0 && (
-          <text x={PL} y={H - 6} fontSize={11} fill="var(--muted)">{fmtDate(order[0].ts)}</text>
+        {nSlots > 0 && (
+          <text x={PL} y={H - 6} fontSize={11} fill="var(--muted)">{fmtDate(uniqueTs[0])}</text>
         )}
-        {nDots > 1 && (
+        {nSlots > 1 && (
           <text x={plotW - PR} y={H - 6} textAnchor="end" fontSize={11} fill="var(--muted)">
-            {fmtDate(order[nDots - 1].ts)}
+            {fmtDate(uniqueTs[nSlots - 1])}
           </text>
         )}
       </svg>
@@ -705,7 +692,7 @@ export function MetricGraph({
           )}
         </>
       )}
-      {vals.length > 0 && (
+      {prepared.length > 1 && (
         <button
           className="more-link"
           aria-pressed={normalized}
@@ -860,14 +847,17 @@ export function BreakdownGraph({
   unit = '',
   decimals = 0,
   defaultNormalized = false,
+  allowNormalize = true,
 }: {
   series: BreakdownSeries[];
   label: string;
   unit?: string;
   decimals?: number;
   defaultNormalized?: boolean;
+  allowNormalize?: boolean;
 }) {
-  const [normalized, setNormalized] = useState(defaultNormalized);
+  const [normalizedState, setNormalized] = useState(defaultNormalized);
+  const normalized = allowNormalize && normalizedState;
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<{
     seriesName: string;
@@ -925,15 +915,28 @@ export function BreakdownGraph({
   const flat = visible.flatMap((s) => s.points);
   const vals = flat.map((p) => p.raw);
   const plotted = visible.flatMap((s) => s.points.map((p) => plotVal(s.name, p)));
-  const [lo, hi] = normalized
-    ? [0, 100]
-    : plotted.length > 0
-      ? (() => {
-          const mn = Math.min(...plotted);
-          const mx = Math.max(...plotted);
-          return mn === mx ? [Math.max(0, mn - 1), mx + 1] : [mn, mx];
-        })()
-      : [0, 1];
+  const rawMin = plotted.length > 0 ? Math.min(...plotted) : 0;
+  const rawMax = plotted.length > 0 ? Math.max(...plotted) : 1;
+  const allNonNeg = rawMin >= 0;
+  let lo: number;
+  let hi: number;
+  let ticks: number[];
+  if (normalized) {
+    lo = 0;
+    hi = 100;
+    ticks = [0, 25, 50, 75, 100];
+  } else if (decimals === 0 && allNonNeg) {
+    lo = 0;
+    const step = rawMax <= 4 ? 1 : Math.ceil(rawMax / 4);
+    hi = Math.max(step, Math.ceil(rawMax / step) * step);
+    ticks = [];
+    for (let v = 0; v <= hi; v += step) ticks.push(v);
+  } else {
+    lo = allNonNeg ? 0 : rawMin;
+    hi = rawMax === lo ? lo + 1 : rawMax;
+    ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => lo + (hi - lo) * t);
+  }
+  const singleSeries = visible.length === 1;
   const best = vals.length > 0 ? Math.max(...vals) : 0;
   const avg = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
   const latest = flat.length > 0 ? [...flat].sort((a, b) => a.ts - b.ts)[flat.length - 1].raw : 0;
@@ -946,20 +949,19 @@ export function BreakdownGraph({
   const PB = 26;
   const IH = H - PT - PB;
   const y = (v: number) => PT + IH - ((v - lo) / (hi - lo || 1)) * IH;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => lo + (hi - lo) * t);
 
-  const order = visible
-    .flatMap((s, si) => s.points.map((p, pi) => ({ si, pi, ts: p.ts })))
-    .sort((a, b) => a.ts - b.ts);
-  const rank = new Map<string, number>();
-  order.forEach((o, i) => rank.set(`${o.si}:${o.pi}`, i));
-  const nDots = order.length;
+  // Group X positions by unique play timestamp so judgments/metrics from the
+  // same play stack cleanly on one vertical column instead of drifting diagonally.
+  const uniqueTs = [...new Set(visible.flatMap((s) => s.points.map((p) => p.ts)))].sort((a, b) => a - b);
+  const tsIndex = new Map<number, number>();
+  uniqueTs.forEach((ts, i) => tsIndex.set(ts, i));
+  const nSlots = uniqueTs.length;
 
   function renderSvg(zoomFactor: number, inDialog = false) {
     const plotW = Math.round(W * zoomFactor);
     const curIW = plotW - PL - PR;
-    const curX = (si: number, pi: number) =>
-      nDots <= 1 ? PL + curIW / 2 : PL + ((rank.get(`${si}:${pi}`) ?? 0) / (nDots - 1)) * curIW;
+    const curX = (ts: number) =>
+      nSlots <= 1 ? PL + curIW / 2 : PL + ((tsIndex.get(ts) ?? 0) / (nSlots - 1)) * curIW;
     return (
       <svg
         className="line-chart"
@@ -968,23 +970,24 @@ export function BreakdownGraph({
         aria-label={`${label}${normalized ? ' (normalized)' : ''}`}
         style={
           zoomFactor > 1
-            ? { width: plotW, minWidth: plotW, height: inDialog ? 240 : 180, display: 'block' }
-            : { width: '100%', height: inDialog ? 240 : 160, display: 'block' }
+            ? { width: plotW, minWidth: plotW, height: inDialog ? 240 : 'auto', display: 'block' }
+            : { width: '100%', height: inDialog ? 240 : 'auto', display: 'block' }
         }
       >
         {ticks.map((t, i) => (
           <g key={i}>
-            <line x1={PL} x2={plotW - PR} y1={y(t)} y2={y(t)} stroke="var(--line)" />
+            <line x1={PL} x2={plotW - PR} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeDasharray={t === lo ? undefined : '3 3'} />
             <text x={PL - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--muted)">{fmtAxis(t)}</text>
           </g>
         ))}
-        {visible.map((s, si) => {
-          const path = s.points.map((p, pi) => `${curX(si, pi)},${y(plotVal(s.name, p))}`).join(' ');
+        {visible.map((s) => {
+          const path = s.points.map((p) => `${curX(p.ts)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
               {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={2} />}
               {s.points.map((p, pi) => {
                 const pv = plotVal(s.name, p);
+                const cx = curX(p.ts);
                 const isSel = selected?.seriesName === s.name && selected.ts === p.ts && selected.rawVal === p.raw;
                 return (
                   <g
@@ -999,10 +1002,10 @@ export function BreakdownGraph({
                     }
                   >
                     {isSel && (
-                      <circle cx={curX(si, pi)} cy={y(pv)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
+                      <circle cx={cx} cy={y(pv)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
                     )}
-                    <circle cx={curX(si, pi)} cy={y(pv)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
-                      <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.ts)}: ${fmtRaw(p.raw)}${normalized ? ` (${Math.round(pv)}%)` : ''}`}</title>
+                    <circle cx={cx} cy={y(pv)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
+                      <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.ts)}: ${fmtRaw(p.raw)}${normalized ? ` (${pv.toFixed(1)}%)` : ''}`}</title>
                     </circle>
                   </g>
                 );
@@ -1010,12 +1013,12 @@ export function BreakdownGraph({
             </g>
           );
         })}
-        {order.length > 0 && (
-          <text x={PL} y={H - 6} fontSize={11} fill="var(--muted)">{fmtDate(order[0].ts)}</text>
+        {nSlots > 0 && (
+          <text x={PL} y={H - 6} fontSize={11} fill="var(--muted)">{fmtDate(uniqueTs[0])}</text>
         )}
-        {nDots > 1 && (
+        {nSlots > 1 && (
           <text x={plotW - PR} y={H - 6} textAnchor="end" fontSize={11} fill="var(--muted)">
-            {fmtDate(order[nDots - 1].ts)}
+            {fmtDate(uniqueTs[nSlots - 1])}
           </text>
         )}
       </svg>
@@ -1035,7 +1038,7 @@ export function BreakdownGraph({
 
   const controls = (
     <div className="row" style={{ marginBottom: 8, gap: 6 }}>
-      {prepared.length > 0 && (
+      {allowNormalize && prepared.length > 0 && (
         <button
           className="more-link"
           aria-pressed={normalized}
@@ -1113,11 +1116,13 @@ export function BreakdownGraph({
         <>
           {renderSvg(1)}
           {readout}
-          <div className="row" style={{ marginTop: 6 }}>
-            <span className="mini-sub">Best {fmtRaw(best)}</span>
-            <span className="mini-sub">Avg {fmtRaw(avg)}</span>
-            <span className="mini-sub">Latest {fmtRaw(latest)}</span>
-          </div>
+          {singleSeries && (
+            <div className="row" style={{ marginTop: 6 }}>
+              <span className="mini-sub">Best {fmtRaw(best)}</span>
+              <span className="mini-sub">Avg {fmtRaw(avg)}</span>
+              <span className="mini-sub">Latest {fmtRaw(latest)}</span>
+            </div>
+          )}
         </>
       )}
       {expanded && (

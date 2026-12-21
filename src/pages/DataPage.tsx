@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useFullScores, useConfigMap } from '../components/scores.tsx';
-import { FileButton } from '../components/FileButton.tsx';
 import { MetricGraph } from '../components/detail.tsx';
 import { monthKey, monthLabel } from '../lib/calc/dates.ts';
 import { rankingValue } from '../lib/calc/scoring.ts';
 import { chartPath } from '../lib/chartRoute.ts';
 import { hasSlot, isAccuracyEnabled, isRankEnabled } from '../lib/config/types.ts';
-import { clearAllData, downloadFile, exportToCsv, exportToJson, importFromJson } from '../lib/db/dexie.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import type { FullScore } from '../lib/db/dexie.ts';
-import { renderSummaryPng } from '../lib/summaryExport.ts';
+import { renderSummaryPng, type SummaryExportMode } from '../lib/summaryExport.ts';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { ActivityCard, SummaryCard, TopChartsCard, TopGamesCard, TopScoresCard } from '../components/SummaryCards.tsx';
 
@@ -75,6 +72,7 @@ export default function DataPage() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [scoreSort, setScoreSort] = useState<'ACCURACY' | 'COMBO'>('ACCURACY');
+  const [exportMode, setExportMode] = useState<SummaryExportMode>('combined');
   const [selectedGames, setSelectedGames] = useState<string[]>([]);
   const [diffFilter, setDiffFilter] = useState('');
   const [summaryPreview, setSummaryPreview] = useState<{ url: string; blob: Blob } | null>(null);
@@ -289,19 +287,6 @@ export default function DataPage() {
     return [...m.entries()].map(([name, rs]) => ({ name, scores: rs.map((r) => r.score) }));
   }, [period]);
 
-  async function runDataAction(label: string, action: () => Promise<string>) {
-    setBusy(true);
-    setMsg(`${label}…`);
-    try {
-      setMsg(await action());
-    } catch (e) {
-      logError(label, e);
-      setMsg(`${label} failed: ${errorMessage(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const periodLabel = useMemo(() => {
     if (mode === 'all') return 'All time';
     if (mode === 'day') return dayStr;
@@ -311,15 +296,17 @@ export default function DataPage() {
     return `${fromStr} → ${toStr}`;
   }, [mode, dayStr, weekStr, month, year, fromStr, toStr]);
 
-  async function openSummaryPreview() {
+  async function openSummaryPreview(nextMode: SummaryExportMode = exportMode) {
+    setExportMode(nextMode);
     setBusy(true);
     try {
       const blob = await renderSummaryPng({
+        mode: nextMode,
         periodLabel,
         totalPlays: period.list.length,
         scoreSortLabel: scoreSort === 'COMBO' ? 'by combo' : 'by accuracy',
         topGames: games.map((g) => ({ name: g.name, plays: g.plays })),
-        topScores: topScores.slice(0, 4).map((f) => {
+        topScores: topScores.slice(0, 6).map((f) => {
           const cfg = configMap?.get(f.score.configId);
           const showRank = isRankEnabled(cfg);
           const showAccuracy = isAccuracyEnabled(cfg);
@@ -333,7 +320,7 @@ export default function DataPage() {
           ].filter(Boolean).join(' · ');
           return { title: `${f.score.songTitle} [${f.score.difficultyName}]`, subtitle };
         }),
-        topCharts: charts.slice(0, 4).map((c) => ({
+        topCharts: charts.slice(0, 6).map((c) => ({
           label: c.label,
           subtitle: `${c.plays} ${c.plays === 1 ? 'play' : 'plays'} · ${c.game}`,
         })),
@@ -344,7 +331,7 @@ export default function DataPage() {
         if (prev) URL.revokeObjectURL(prev.url);
         return { url: URL.createObjectURL(blob), blob };
       });
-      summaryDialogRef.current?.showModal();
+      if (!summaryDialogRef.current?.open) summaryDialogRef.current?.showModal();
     } catch (e) {
       logError('summary png', e);
       setMsg(`Summary PNG failed: ${errorMessage(e)}`);
@@ -383,18 +370,6 @@ export default function DataPage() {
       }
     }
     downloadSummaryPng();
-  }
-
-  function onImportFile(file: File) {
-    return runDataAction('Import', async () => {
-      const text = await file.text();
-      const r = await importFromJson(text);
-      return (
-        `Imported ${r.imported} scores and ${r.configsImported} configs from ${file.name}` +
-          (r.duplicates > 0 ? ` (duplicates skipped: ${r.duplicates})` : '') +
-          (r.skippedGames.length > 0 ? ` (skipped unknown games: ${r.skippedGames.join(', ')}) — import their configs first.` : '')
-      );
-    });
   }
 
   return (
@@ -441,7 +416,7 @@ export default function DataPage() {
         </button>
         <button className="btn primary" disabled={busy} onClick={() => void openSummaryPreview()}>
           <MaterialIcon name="share" size={16} />
-          <span>Share summary PNG</span>
+          <span>Share</span>
         </button>
       </div>
 
@@ -470,46 +445,7 @@ export default function DataPage() {
               <MetricGraph series={gameSeries} label="Performance over time" />
             </SummaryCard>
           )}
-          <div className="card">
-            <h2>Backups</h2>
-            <p className="muted">Restore deleted configs before exporting their scores. Backups don’t include logos.</p>
-            <div className="row">
-              <button className="btn" disabled={busy} onClick={() => runDataAction('JSON export', async () => {
-                downloadFile(`ritsu-${Date.now()}.json`, await exportToJson());
-                return 'JSON download started.';
-              })}>
-                <MaterialIcon name="download" size={16} />
-                <span>Export JSON</span>
-              </button>
-              <button className="btn" disabled={busy} onClick={() => runDataAction('CSV export', async () => {
-                downloadFile(`ritsu-${Date.now()}.csv`, await exportToCsv(), 'text/csv');
-                return 'CSV download started.';
-              })}>
-                <MaterialIcon name="download" size={16} />
-                <span>Export CSV</span>
-              </button>
-              <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>
-                <MaterialIcon name="upload" size={16} />
-                <span>Import JSON</span>
-              </FileButton>
-              <button className="btn danger" disabled={busy} onClick={() => {
-                if (confirm('Delete all scores? Export a JSON backup first if you want to keep them.')) {
-                  void runDataAction('Delete', async () => {
-                    await clearAllData();
-                    return 'All scores deleted.';
-                  });
-                }
-              }}>
-                <MaterialIcon name="delete" size={16} />
-                <span>Delete all scores</span>
-              </button>
-              <Link className="btn" to="/configs">
-                <MaterialIcon name="games" size={16} />
-                <span>Manage configs</span>
-              </Link>
-            </div>
-            {msg && <p className="muted" role="status">{msg}</p>}
-          </div>
+          {msg && <p className="muted" role="status">{msg}</p>}
         </section>
       </div>
 
@@ -553,12 +489,33 @@ export default function DataPage() {
         </div>
       </dialog>
 
-      <dialog ref={summaryDialogRef} className="ritsu" aria-label="Data Summary PNG" onCancel={(e) => { e.preventDefault(); closeSummaryPreview(); }}>
-        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+      <dialog ref={summaryDialogRef} className="ritsu" style={{ maxWidth: 640 }} aria-label="Share Data Summary" onCancel={(e) => { e.preventDefault(); closeSummaryPreview(); }}>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
           <h2 style={{ margin: 0 }}>Share Data Summary</h2>
           <button className="icon-btn" aria-label="Close" onClick={closeSummaryPreview}>
             <MaterialIcon name="close" />
           </button>
+        </div>
+        <div className="row" style={{ gap: 6, marginBottom: 12 }}>
+          {(
+            [
+              ['combined', 'Combined'],
+              ['topGames', 'Top Games'],
+              ['topScores', 'Top Scores'],
+              ['topCharts', 'Top Charts'],
+              ['activity', 'Activity'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              className="more-link"
+              aria-pressed={exportMode === id}
+              disabled={busy}
+              onClick={() => void openSummaryPreview(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
         {summaryPreview && (
           <img

@@ -13,10 +13,38 @@ import {
   type ThemeMode,
 } from '../lib/appearance.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
+import { clearAllData, downloadFile, exportToCsv, exportToJson, importFromJson } from '../lib/db/dexie.ts';
 
 export default function OptionsPage() {
   const [settings, setSettings] = useState<AppearanceSettings>(() => loadAppearance());
   const [msg, setMsg] = useState('');
+  const [backupMsg, setBackupMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function runBackupAction(label: string, action: () => Promise<string>) {
+    setBusy(true);
+    setBackupMsg(`${label}…`);
+    try {
+      setBackupMsg(await action());
+    } catch (e) {
+      logError(label, e);
+      setBackupMsg(`${label} failed: ${errorMessage(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onImportFile(file: File) {
+    return runBackupAction('Import', async () => {
+      const text = await file.text();
+      const r = await importFromJson(text);
+      return (
+        `Imported ${r.imported} scores and ${r.configsImported} configs from ${file.name}` +
+          (r.duplicates > 0 ? ` (duplicates skipped: ${r.duplicates})` : '') +
+          (r.skippedGames.length > 0 ? ` (skipped unknown games: ${r.skippedGames.join(', ')}) — import their configs first.` : '')
+      );
+    });
+  }
 
   function update(patch: Partial<AppearanceSettings>) {
     const next = { ...settings, ...patch };
@@ -128,6 +156,64 @@ export default function OptionsPage() {
             )}
           </div>
           {msg && <p className="muted" role="status" style={{ marginBottom: 0 }}>{msg}</p>}
+        </SummaryCard>
+
+        <SummaryCard title="Backups" icon="save">
+          <p className="muted" style={{ marginTop: 0 }}>
+            Restore deleted configs before exporting their scores. Backups don’t include logos.
+          </p>
+          <div className="row">
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() =>
+                runBackupAction('JSON export', async () => {
+                  downloadFile(`ritsu-${Date.now()}.json`, await exportToJson());
+                  return 'JSON download started.';
+                })
+              }
+            >
+              <MaterialIcon name="download" size={16} />
+              <span>Export JSON</span>
+            </button>
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() =>
+                runBackupAction('CSV export', async () => {
+                  downloadFile(`ritsu-${Date.now()}.csv`, await exportToCsv(), 'text/csv');
+                  return 'CSV download started.';
+                })
+              }
+            >
+              <MaterialIcon name="download" size={16} />
+              <span>Export CSV</span>
+            </button>
+            <FileButton disabled={busy} accept=".json" onChange={(e) => e.target.files?.[0] && onImportFile(e.target.files[0])}>
+              <MaterialIcon name="upload" size={16} />
+              <span>Import JSON</span>
+            </FileButton>
+            <button
+              className="btn danger"
+              disabled={busy}
+              onClick={() => {
+                if (confirm('Delete all scores? Export a JSON backup first if you want to keep them.')) {
+                  void runBackupAction('Delete', async () => {
+                    await clearAllData();
+                    return 'All scores deleted.';
+                  });
+                }
+              }}
+            >
+              <MaterialIcon name="delete" size={16} />
+              <span>Delete all scores</span>
+            </button>
+            <Link className="btn" to="/configs">
+              <MaterialIcon name="games" size={16} />
+              <span>Manage configs</span>
+            </Link>
+          </div>
+          {backupMsg && <p className="muted" role="status" style={{ marginBottom: 0 }}>{backupMsg}</p>}
         </SummaryCard>
 
         <SummaryCard title="Developer Tools" icon="bug_report">

@@ -8,6 +8,19 @@ import { chartPath } from '../lib/chartRoute.ts';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { OopsieState } from '../components/OopsieState.tsx';
 
+const SORT_OPTIONS: ReadonlyArray<{ value: ScoreSort; label: string }> = [
+  { value: 'PLAY', label: 'Played' },
+  { value: 'IMPORT', label: 'Imported' },
+  { value: 'SCORE', label: 'Score' },
+  { value: 'ACCURACY', label: 'Accuracy' },
+  { value: 'COMBO', label: 'Max Combo' },
+  { value: 'RANK', label: 'Rank' },
+];
+
+function sortLabel(s: ScoreSort): string {
+  return SORT_OPTIONS.find((o) => o.value === s)?.label ?? s;
+}
+
 // Keep this in step with the stacked layout breakpoint in index.css.
 const compactQuery = '(max-width: 1000px)';
 function subscribeCompact(onChange: () => void) {
@@ -33,11 +46,17 @@ export default function ScoresPage() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<ScoreSort>('PLAY');
   const [asc, setAsc] = useState(false);
-  const [game, setGame] = useState<string | null>(null);
   const [filterGames, setFilterGames] = useState<string[]>([]);
   const [filterDiff, setFilterDiff] = useState('');
   const [filterRank, setFilterRank] = useState('');
   const [minAcc, setMinAcc] = useState('');
+  // Staged Filter & Sort modal state (FilterSortDialog parity — applied on "Apply").
+  const [draftSort, setDraftSort] = useState<ScoreSort>('PLAY');
+  const [draftAsc, setDraftAsc] = useState(false);
+  const [draftGames, setDraftGames] = useState<string[]>([]);
+  const [draftDiff, setDraftDiff] = useState('');
+  const [draftRank, setDraftRank] = useState('');
+  const [draftMinAcc, setDraftMinAcc] = useState('');
   const [selectedId, setSelectedId] = useState<number | undefined>();
   const [page, setPage] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -46,18 +65,49 @@ export default function ScoresPage() {
   const returnTo = useRef<{ y: number; card: HTMLButtonElement } | null>(null);
 
   // A filter change makes the old page index meaningless.
-  useEffect(() => setPage(0), [q, sort, asc, game, filterGames, filterDiff, filterRank, minAcc]);
+  useEffect(() => setPage(0), [q, sort, asc, filterGames, filterDiff, filterRank, minAcc]);
 
-  const games = useMemo(() => [null, ...new Set((all ?? []).map((f) => f.gameName))], [all]);
+  const gameOptions = useMemo(() => [...new Set((all ?? []).map((f) => f.gameName))].sort(), [all]);
   const diffOptions = useMemo(() => [...new Set((all ?? []).map((f) => f.score.difficultyName).filter(Boolean))].sort(), [all]);
   const rankOptions = useMemo(() => [...new Set((all ?? []).map((f) => f.score.playRank).filter(Boolean))].sort(), [all]);
-  const activeFilterCount = filterGames.length + (filterDiff ? 1 : 0) + (filterRank ? 1 : 0) + (minAcc ? 1 : 0);
+  const hasCustomSort = sort !== 'PLAY' || asc;
+  const activeFilterCount =
+    filterGames.length + (filterDiff ? 1 : 0) + (filterRank ? 1 : 0) + (minAcc ? 1 : 0) + (hasCustomSort ? 1 : 0);
+
+  function openFilterDialog() {
+    setDraftSort(sort);
+    setDraftAsc(asc);
+    setDraftGames(filterGames);
+    setDraftDiff(filterDiff);
+    setDraftRank(filterRank);
+    setDraftMinAcc(minAcc);
+    filterDialogRef.current?.showModal();
+  }
+
+  function applyFilterDialog() {
+    setSort(draftSort);
+    setAsc(draftAsc);
+    setFilterGames(draftGames);
+    setFilterDiff(draftDiff);
+    setFilterRank(draftRank);
+    setMinAcc(draftMinAcc);
+    filterDialogRef.current?.close();
+  }
+
+  function resetAllFilters() {
+    setQ('');
+    setSort('PLAY');
+    setAsc(false);
+    setFilterGames([]);
+    setFilterDiff('');
+    setFilterRank('');
+    setMinAcc('');
+  }
 
   const filtered = useMemo(() => {
     const minAccNum = minAcc === '' ? null : Number(minAcc);
     let list = (all ?? []).filter(
       (f) =>
-        (game === null || f.gameName === game) &&
         (filterGames.length === 0 || filterGames.includes(f.gameName)) &&
         (filterDiff === '' || f.score.difficultyName === filterDiff) &&
         (filterRank === '' || f.score.playRank === filterRank) &&
@@ -77,7 +127,7 @@ export default function ScoresPage() {
     // Android ScoreScreen parity: every sort key runs ascending and descending.
     if (asc) list.reverse();
     return list;
-  }, [all, q, sort, asc, game, filterGames, filterDiff, filterRank, minAcc]);
+  }, [all, q, sort, asc, filterGames, filterDiff, filterRank, minAcc]);
 
   // P-08: render at most one page of rows; the shared snapshot holds the rest.
   const visible = useMemo(() => pageSlice(filtered, page), [filtered, page]);
@@ -100,7 +150,7 @@ export default function ScoresPage() {
   // The list keeps its own scroll position; a new page or filter starts at the top.
   useEffect(() => {
     listRef.current?.scrollTo({ top: 0 });
-  }, [currentPage, q, sort, asc, game, filterGames, filterDiff, filterRank, minAcc]);
+  }, [currentPage, q, sort, asc, filterGames, filterDiff, filterRank, minAcc]);
 
   useLayoutEffect(() => {
     if (openId !== null) {
@@ -157,36 +207,33 @@ export default function ScoresPage() {
             <span>Add score</span>
           </Link>
         </div>
-        <div className="search-row">
+        <div className="search-row" style={{ marginBottom: activeFilterCount > 0 ? 8 : 12 }}>
           <input className="search" type="search" aria-label="Search scores" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="input" style={{ width: 130 }} value={sort} onChange={(e) => setSort(e.target.value as ScoreSort)} aria-label="Sort">
-            <option value="PLAY">Played</option>
-            <option value="IMPORT">Imported</option>
-            <option value="SCORE">Score</option>
-            <option value="ACCURACY">Accuracy</option>
-            <option value="COMBO">Max Combo</option>
-            <option value="RANK">Rank</option>
-          </select>
-          <button className="btn" title={asc ? 'Ascending' : 'Descending'} onClick={() => setAsc(!asc)} aria-label="Sort direction">
-            {asc ? '↑' : '↓'}
-          </button>
           <button
             className="btn"
-            title="Filters"
-            aria-label={activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}
-            onClick={() => filterDialogRef.current?.showModal()}
+            title="Filter & Sort"
+            aria-label={activeFilterCount > 0 ? `Filter & Sort (${activeFilterCount} active)` : 'Filter & Sort'}
+            onClick={openFilterDialog}
           >
             <MaterialIcon name="filter_list" size={16} />
-            {activeFilterCount > 0 ? <span>{activeFilterCount}</span> : null}
+            <span>Filter &amp; Sort</span>
+            {activeFilterCount > 0 ? <span>({activeFilterCount})</span> : null}
           </button>
         </div>
-        <div className="row" style={{ marginBottom: 12 }}>
-          {games.map((g) => (
-            <button key={g ?? ''} className="more-link" aria-pressed={game === g} onClick={() => setGame(g)}>
-              {g ?? 'All games'}
+        {activeFilterCount > 0 && (
+          <div className="row" style={{ gap: 6, marginBottom: 10, fontSize: 12, flexWrap: 'wrap' }}>
+            {hasCustomSort && <span className="pill" style={{ fontSize: 11, padding: '1px 8px' }}>{sortLabel(sort)} {asc ? '↑' : '↓'}</span>}
+            {filterGames.map((g) => (
+              <span key={g} className="ach-pill" style={{ fontSize: 11, padding: '1px 8px' }}>{g}</span>
+            ))}
+            {filterDiff && <span className="ach-pill" style={{ fontSize: 11, padding: '1px 8px' }}>{filterDiff}</span>}
+            {filterRank && <span className="rank-pill">{filterRank}</span>}
+            {minAcc && <span className="ach-pill" style={{ fontSize: 11, padding: '1px 8px' }}>≥ {minAcc}%</span>}
+            <button className="more-link" style={{ padding: '1px 8px', marginLeft: 'auto' }} onClick={resetAllFilters}>
+              Reset
             </button>
-          ))}
-        </div>
+          </div>
+        )}
         <div className="score-list-scroll" ref={listRef} role="region" aria-label="Score list" tabIndex={compact ? undefined : 0}>
           {visible.map((f) => (
             <ScoreListItem key={f.score.id} item={f} selected={compact ? undefined : selected?.score.id === f.score.id} onSelect={(e) => selectScore(f.score.id, e.currentTarget)} config={configMap?.get(f.score.configId)} />
@@ -215,17 +262,7 @@ export default function ScoresPage() {
                     </Link>
                   )
                 ) : (
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setQ('');
-                      setGame(null);
-                      setFilterGames([]);
-                      setFilterDiff('');
-                      setFilterRank('');
-                      setMinAcc('');
-                    }}
-                  >
+                  <button className="btn" onClick={resetAllFilters}>
                     Clear filters
                   </button>
                 )
@@ -302,41 +339,78 @@ export default function ScoresPage() {
           </section>
         </>
       )}
-      <dialog ref={filterDialogRef} className="ritsu" aria-label="Filter scores">
-        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
-          <h2 style={{ margin: 0 }}>Filter scores</h2>
+      <dialog
+        ref={filterDialogRef}
+        className="ritsu"
+        aria-label="Filter & Sort"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) filterDialogRef.current?.close();
+        }}
+      >
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
+          <h2 style={{ margin: 0 }}>Filter &amp; Sort</h2>
           <button className="icon-btn" aria-label="Close" onClick={() => filterDialogRef.current?.close()}>
             <MaterialIcon name="close" />
           </button>
         </div>
-        <div style={{ marginBottom: 12 }}>
-          <div className="muted" style={{ marginBottom: 6 }}>Games (none selected = all)</div>
-          <div className="row" style={{ gap: 6 }}>
-            {games.filter((g): g is string => g !== null).map((g) => (
+        <div style={{ marginBottom: 14 }}>
+          <div className="muted" style={{ marginBottom: 6 }}>Sort By</div>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {SORT_OPTIONS.map((o) => (
               <button
-                key={g}
+                key={o.value}
+                type="button"
                 className="more-link"
-                aria-pressed={filterGames.includes(g)}
-                onClick={() =>
-                  setFilterGames((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]))
-                }
+                aria-pressed={draftSort === o.value}
+                onClick={() => setDraftSort(o.value)}
               >
-                {g}
+                {o.label}
               </button>
             ))}
+            <button
+              type="button"
+              className="more-link"
+              aria-pressed={draftAsc}
+              onClick={() => setDraftAsc(!draftAsc)}
+              style={{ marginLeft: 'auto' }}
+            >
+              {draftAsc ? 'Ascending ↑' : 'Descending ↓'}
+            </button>
           </div>
         </div>
-        <div className="row" style={{ marginBottom: 12 }}>
+        <div style={{ marginBottom: 14 }}>
+          <div className="muted" style={{ marginBottom: 6 }}>Filter Games</div>
+          {gameOptions.length === 0 ? (
+            <div className="muted" style={{ fontSize: 13 }}>No games found.</div>
+          ) : (
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {gameOptions.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  className="more-link"
+                  aria-pressed={draftGames.includes(g)}
+                  onClick={() =>
+                    setDraftGames((prev) => (prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]))
+                  }
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="row" style={{ marginBottom: 14 }}>
           <label style={{ fontSize: 12, flex: '1 1 130px' }}>
             Difficulty
-            <select className="input" value={filterDiff} onChange={(e) => setFilterDiff(e.target.value)}>
+            <select className="input" value={draftDiff} onChange={(e) => setDraftDiff(e.target.value)}>
               <option value="">All</option>
               {diffOptions.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
           </label>
           <label style={{ fontSize: 12, flex: '1 1 110px' }}>
             Rank
-            <select className="input" value={filterRank} onChange={(e) => setFilterRank(e.target.value)}>
+            <select className="input" value={draftRank} onChange={(e) => setDraftRank(e.target.value)}>
               <option value="">All</option>
               {rankOptions.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
@@ -350,26 +424,34 @@ export default function ScoresPage() {
               max={100}
               step={0.1}
               placeholder="e.g. 95"
-              value={minAcc}
-              onChange={(e) => setMinAcc(e.target.value)}
+              value={draftMinAcc}
+              onChange={(e) => setDraftMinAcc(e.target.value)}
             />
           </label>
         </div>
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
           <button
+            type="button"
             className="btn"
             onClick={() => {
-              setFilterGames([]);
-              setFilterDiff('');
-              setFilterRank('');
-              setMinAcc('');
+              setDraftSort('PLAY');
+              setDraftAsc(false);
+              setDraftGames([]);
+              setDraftDiff('');
+              setDraftRank('');
+              setDraftMinAcc('');
             }}
           >
-            Clear filters
+            Reset
           </button>
-          <button className="btn primary" onClick={() => filterDialogRef.current?.close()}>
-            Done
-          </button>
+          <div className="row" style={{ gap: 8 }}>
+            <button type="button" className="btn" onClick={() => filterDialogRef.current?.close()}>
+              Cancel
+            </button>
+            <button type="button" className="btn primary" onClick={applyFilterDialog}>
+              Apply
+            </button>
+          </div>
         </div>
       </dialog>
     </div>

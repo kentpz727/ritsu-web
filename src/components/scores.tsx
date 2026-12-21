@@ -56,11 +56,16 @@ export function ScoreListItem({
     <button className={`score-card${selected ? ' selected' : ''}`} aria-pressed={selected} onClick={onSelect}>
       <GameIcon configId={item.score.configId} label={s.songTitle} />
       <span style={{ flex: 1, minWidth: 0 }}>
-        <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="t1">{s.songTitle}</span>
+        <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'nowrap' }}>
+          <span
+            className="t1"
+            style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: '0 1 auto' }}
+          >
+            {s.songTitle}
+          </span>
           {showRank && s.playRank && <span className="rank-pill">{s.playRank}</span>}
           {achievements.map((a) => (
-            <span key={a} className="ach-pill">{a}</span>
+            <span key={a} className="ach-pill" style={{ flex: 'none' }}>{a}</span>
           ))}
         </div>
         <div className="t2">{item.gameName}</div>

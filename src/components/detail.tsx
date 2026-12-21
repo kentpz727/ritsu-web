@@ -550,7 +550,6 @@ export function MetricGraph({
   const PB = 24;
   const PT = 12;
   const PR = 12;
-  const iw = W - PL - PR;
   const ih = H - PT - PB;
   // Every dot gets its own slot in chronological order, so plays sharing a
   // timestamp sit next to each other instead of stacking: improvement stays visible.
@@ -566,19 +565,7 @@ export function MetricGraph({
     ? { min: 0, max: 100 }
     : graphDomain(vals, active === 'accuracy' ? 'accuracy' : 'score');
   const span = max - min || 1;
-  const x = (si: number, pi: number) => PL + (nDots > 1 ? (slotOf.get(`${si}:${pi}`) ?? 0) / (nDots - 1) * iw : iw / 2);
-  // X position for trend-line vertices: chronological rank among real dots.
   const realTs = order.map((d) => d.ts);
-  const rankX = (ts: number) => {
-    let lo = 0;
-    let hi = realTs.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (realTs[mid] < ts) lo = mid + 1;
-      else hi = mid;
-    }
-    return PL + (nDots > 1 ? (Math.min(lo, nDots - 1) / (nDots - 1)) * iw : iw / 2);
-  };
   const y = (v: number) => PT + (1 - (v - min) / span) * ih;
   const flat = real
     .flatMap((s) => s.points.map((p) => ({ ts: p.playTimestamp, v: rawMetricOf(p) })))
@@ -588,23 +575,41 @@ export function MetricGraph({
   const latest = flat.length > 0 ? flat[flat.length - 1].v : 0;
   const ticks = [0, 1, 2, 3].map((t) => min + (span * t) / 3);
 
-  function renderSvg(zoomFactor: number) {
+  function renderSvg(zoomFactor: number, inDialog = false) {
+    const plotW = Math.round(W * zoomFactor);
+    const curIW = plotW - PL - PR;
+    const curX = (si: number, pi: number) =>
+      PL + (nDots > 1 ? ((slotOf.get(`${si}:${pi}`) ?? 0) / (nDots - 1)) * curIW : curIW / 2);
+    const curRankX = (ts: number) => {
+      let lo = 0;
+      let hi = realTs.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (realTs[mid] < ts) lo = mid + 1;
+        else hi = mid;
+      }
+      return PL + (nDots > 1 ? (Math.min(lo, nDots - 1) / (nDots - 1)) * curIW : curIW / 2);
+    };
     return (
       <svg
         className="line-chart"
-        viewBox={`0 0 ${W} ${H}`}
+        viewBox={`0 0 ${plotW} ${H}`}
         role="img"
         aria-label={`${label} (${active}${normalized ? ', normalized' : ''})`}
-        style={zoomFactor > 1 ? { width: `${zoomFactor * 100}%`, minWidth: `${zoomFactor * 100}%`, height: 260 } : undefined}
+        style={
+          zoomFactor > 1
+            ? { width: plotW, minWidth: plotW, height: inDialog ? 240 : 180, display: 'block' }
+            : { width: '100%', height: inDialog ? 240 : 160, display: 'block' }
+        }
       >
         {ticks.map((t, i) => (
           <g key={i}>
-            <line x1={PL} x2={W - PR} y1={y(t)} y2={y(t)} stroke="var(--line)" />
+            <line x1={PL} x2={plotW - PR} y1={y(t)} y2={y(t)} stroke="var(--line)" />
             <text x={PL - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--muted)">{fmtAxis(t)}</text>
           </g>
         ))}
         {real.map((s, si) => {
-          const path = s.points.map((p, pi) => `${x(si, pi)},${y(plotVal(s.name, p))}`).join(' ');
+          const path = s.points.map((p, pi) => `${curX(si, pi)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
               {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={2} />}
@@ -625,9 +630,9 @@ export function MetricGraph({
                     }
                   >
                     {isSel && (
-                      <circle cx={x(si, pi)} cy={y(normVal)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
+                      <circle cx={curX(si, pi)} cy={y(normVal)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
                     )}
-                    <circle cx={x(si, pi)} cy={y(normVal)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
+                    <circle cx={curX(si, pi)} cy={y(normVal)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
                       <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.playTimestamp)}: ${fmtRaw(rawVal)}`}</title>
                     </circle>
                   </g>
@@ -637,7 +642,7 @@ export function MetricGraph({
           );
         })}
         {synth.map((s) => {
-          const path = s.points.map((p) => `${rankX(p.playTimestamp)},${y(plotVal(s.name, p))}`).join(' ');
+          const path = s.points.map((p) => `${curRankX(p.playTimestamp)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
               {s.points.length > 1 && (
@@ -650,7 +655,7 @@ export function MetricGraph({
           <text x={PL} y={H - 6} fontSize={11} fill="var(--muted)">{fmtDate(order[0].ts)}</text>
         )}
         {nDots > 1 && (
-          <text x={W - PR} y={H - 6} textAnchor="end" fontSize={11} fill="var(--muted)">
+          <text x={plotW - PR} y={H - 6} textAnchor="end" fontSize={11} fill="var(--muted)">
             {fmtDate(order[nDots - 1].ts)}
           </text>
         )}
@@ -720,27 +725,32 @@ export function MetricGraph({
   );
 
   const legend = withAll.length > 1 && (
-    <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-      {withAll.map((s) => (
-        <button
-          key={s.name}
-          className="more-link"
-          title={s.name}
-          style={{
-            opacity: hidden[s.name] ? 0.4 : 1,
-            borderColor: hidden[s.name] ? undefined : s.color,
-            maxWidth: 220,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-          onClick={() => setHidden((h) => ({ ...h, [s.name]: !h[s.name] }))}
-        >
-          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: s.color, marginRight: 6 }} />
-          {s.name}
-        </button>
-      ))}
-    </div>
+    <details style={{ marginBottom: 6 }}>
+      <summary className="muted" style={{ fontSize: 11, cursor: 'pointer', userSelect: 'none' }}>
+        Series ({withAll.length - Object.values(hidden).filter(Boolean).length}/{withAll.length})
+      </summary>
+      <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+        {withAll.map((s) => (
+          <button
+            key={s.name}
+            className="more-link"
+            title={s.name}
+            style={{
+              opacity: hidden[s.name] ? 0.4 : 1,
+              borderColor: hidden[s.name] ? undefined : s.color,
+              maxWidth: 220,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+            onClick={() => setHidden((h) => ({ ...h, [s.name]: !h[s.name] }))}
+          >
+            <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: s.color, marginRight: 6 }} />
+            {s.name}
+          </button>
+        ))}
+      </div>
+    </details>
   );
 
   const readout = selected && (
@@ -787,11 +797,14 @@ export function MetricGraph({
         <dialog
           ref={expandDialogRef}
           className="ritsu"
-          style={{ maxWidth: 920 }}
+          style={{ width: 'min(920px, calc(100vw - 32px))', maxWidth: 920 }}
           aria-label={label}
           onCancel={(e) => {
             e.preventDefault();
             closeExpanded();
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeExpanded();
           }}
         >
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
@@ -810,7 +823,7 @@ export function MetricGraph({
           {controls}
           {legend}
           <div style={{ overflowX: 'auto', border: '1px solid var(--line)', borderRadius: 8, padding: 8 }}>
-            {renderSvg(zoom)}
+            {renderSvg(zoom, true)}
           </div>
           {readout}
           <div className="row" style={{ marginTop: 8 }}>
@@ -931,7 +944,6 @@ export function BreakdownGraph({
   const PR = 14;
   const PT = 12;
   const PB = 26;
-  const IW = W - PL - PR;
   const IH = H - PT - PB;
   const y = (v: number) => PT + IH - ((v - lo) / (hi - lo || 1)) * IH;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => lo + (hi - lo) * t);
@@ -942,26 +954,32 @@ export function BreakdownGraph({
   const rank = new Map<string, number>();
   order.forEach((o, i) => rank.set(`${o.si}:${o.pi}`, i));
   const nDots = order.length;
-  const x = (si: number, pi: number) =>
-    nDots <= 1 ? PL + IW / 2 : PL + ((rank.get(`${si}:${pi}`) ?? 0) / (nDots - 1)) * IW;
 
-  function renderSvg(zoomFactor: number) {
+  function renderSvg(zoomFactor: number, inDialog = false) {
+    const plotW = Math.round(W * zoomFactor);
+    const curIW = plotW - PL - PR;
+    const curX = (si: number, pi: number) =>
+      nDots <= 1 ? PL + curIW / 2 : PL + ((rank.get(`${si}:${pi}`) ?? 0) / (nDots - 1)) * curIW;
     return (
       <svg
         className="line-chart"
-        viewBox={`0 0 ${W} ${H}`}
+        viewBox={`0 0 ${plotW} ${H}`}
         role="img"
         aria-label={`${label}${normalized ? ' (normalized)' : ''}`}
-        style={zoomFactor > 1 ? { width: `${zoomFactor * 100}%`, minWidth: `${zoomFactor * 100}%`, height: 260 } : undefined}
+        style={
+          zoomFactor > 1
+            ? { width: plotW, minWidth: plotW, height: inDialog ? 240 : 180, display: 'block' }
+            : { width: '100%', height: inDialog ? 240 : 160, display: 'block' }
+        }
       >
         {ticks.map((t, i) => (
           <g key={i}>
-            <line x1={PL} x2={W - PR} y1={y(t)} y2={y(t)} stroke="var(--line)" />
+            <line x1={PL} x2={plotW - PR} y1={y(t)} y2={y(t)} stroke="var(--line)" />
             <text x={PL - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="var(--muted)">{fmtAxis(t)}</text>
           </g>
         ))}
         {visible.map((s, si) => {
-          const path = s.points.map((p, pi) => `${x(si, pi)},${y(plotVal(s.name, p))}`).join(' ');
+          const path = s.points.map((p, pi) => `${curX(si, pi)},${y(plotVal(s.name, p))}`).join(' ');
           return (
             <g key={s.name}>
               {s.points.length > 1 && <polyline points={path} fill="none" stroke={s.color} strokeWidth={2} />}
@@ -981,9 +999,9 @@ export function BreakdownGraph({
                     }
                   >
                     {isSel && (
-                      <circle cx={x(si, pi)} cy={y(pv)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
+                      <circle cx={curX(si, pi)} cy={y(pv)} r={9} fill="none" stroke={s.color} strokeWidth={2} opacity={0.65} />
                     )}
-                    <circle cx={x(si, pi)} cy={y(pv)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
+                    <circle cx={curX(si, pi)} cy={y(pv)} r={isSel ? 5.5 : 4.5} fill={s.color} stroke="var(--bg)" strokeWidth={1.2}>
                       <title>{`${s.name}${p.label ? ` · ${p.label}` : ''} · ${fmtDate(p.ts)}: ${fmtRaw(p.raw)}${normalized ? ` (${Math.round(pv)}%)` : ''}`}</title>
                     </circle>
                   </g>
@@ -996,7 +1014,7 @@ export function BreakdownGraph({
           <text x={PL} y={H - 6} fontSize={11} fill="var(--muted)">{fmtDate(order[0].ts)}</text>
         )}
         {nDots > 1 && (
-          <text x={W - PR} y={H - 6} textAnchor="end" fontSize={11} fill="var(--muted)">
+          <text x={plotW - PR} y={H - 6} textAnchor="end" fontSize={11} fill="var(--muted)">
             {fmtDate(order[nDots - 1].ts)}
           </text>
         )}
@@ -1037,27 +1055,32 @@ export function BreakdownGraph({
   );
 
   const legend = prepared.length > 1 && (
-    <div className="row" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
-      {prepared.map((s) => (
-        <button
-          key={s.name}
-          className="more-link"
-          title={s.name}
-          style={{
-            opacity: hidden[s.name] ? 0.4 : 1,
-            borderColor: hidden[s.name] ? undefined : s.color,
-            maxWidth: 220,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-          onClick={() => setHidden((h) => ({ ...h, [s.name]: !h[s.name] }))}
-        >
-          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: s.color, marginRight: 6 }} />
-          {s.name}
-        </button>
-      ))}
-    </div>
+    <details style={{ marginBottom: 6 }}>
+      <summary className="muted" style={{ fontSize: 11, cursor: 'pointer', userSelect: 'none' }}>
+        Series ({prepared.length - Object.values(hidden).filter(Boolean).length}/{prepared.length})
+      </summary>
+      <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+        {prepared.map((s) => (
+          <button
+            key={s.name}
+            className="more-link"
+            title={s.name}
+            style={{
+              opacity: hidden[s.name] ? 0.4 : 1,
+              borderColor: hidden[s.name] ? undefined : s.color,
+              maxWidth: 220,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+            onClick={() => setHidden((h) => ({ ...h, [s.name]: !h[s.name] }))}
+          >
+            <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: s.color, marginRight: 6 }} />
+            {s.name}
+          </button>
+        ))}
+      </div>
+    </details>
   );
 
   const readout = selected && (
@@ -1101,11 +1124,14 @@ export function BreakdownGraph({
         <dialog
           ref={expandDialogRef}
           className="ritsu"
-          style={{ maxWidth: 920 }}
+          style={{ width: 'min(920px, calc(100vw - 32px))', maxWidth: 920 }}
           aria-label={label}
           onCancel={(e) => {
             e.preventDefault();
             closeExpanded();
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeExpanded();
           }}
         >
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
@@ -1124,7 +1150,7 @@ export function BreakdownGraph({
           {controls}
           {legend}
           <div style={{ overflowX: 'auto', border: '1px solid var(--line)', borderRadius: 8, padding: 8 }}>
-            {renderSvg(zoom)}
+            {renderSvg(zoom, true)}
           </div>
           {readout}
           <div className="row" style={{ marginTop: 8 }}>

@@ -64,7 +64,7 @@ function topicForPath(pathname: string): HelpTopic {
         },
         {
           heading: 'OCR Engines & Review',
-          body: 'Complete reads save automatically to IndexedDB. If any required box fails to read, you can fill it in and save manually in the review list.',
+          body: 'Choose Tesseract or PaddleOCR (with language selector). When “Review & edit fields before saving” is checked, complete reads pause so you can click any field chip to edit before using Save score or Save all ready.',
         },
       ],
     };
@@ -91,12 +91,12 @@ function topicForPath(pathname: string): HelpTopic {
           body: 'Switch between Day, Week, Month, Year, or custom Date Range. Toggle Top scores between Accuracy and Combo sorting.',
         },
         {
-          heading: 'Share Summary PNG',
-          body: 'Click Share summary PNG to render a 1080×1080 summary image of your stats for downloading or sharing.',
+          heading: 'Share Summary',
+          body: 'Click Share to render and download either a 1080×1080 combined summary or individual 1080×720 cards (Top Games, Top Scores, Top Charts, Activity).',
         },
         {
-          heading: 'Backups',
-          body: 'Export JSON (full backup of scores and configs) or CSV anytime, or restore a previous JSON backup.',
+          heading: 'Backups & Imports',
+          body: 'Export/import JSON backups, CSV exports, and game configs under Options → Import & Export.',
         },
       ],
     };
@@ -135,6 +135,10 @@ function topicForPath(pathname: string): HelpTopic {
           body: 'Switch between Dark, Light, and System themes, or choose an accent preset/custom color.',
         },
         {
+          heading: 'Import & Export',
+          body: 'Export or restore Play Data (JSON backups, CSV export, Delete all scores) and Configurations (single or bundled game config JSON files).',
+        },
+        {
           heading: 'Custom App Icon',
           body: 'Upload an image to use as your local browser tab/bookmark icon.',
         },
@@ -148,7 +152,7 @@ function topicForPath(pathname: string): HelpTopic {
       items: [
         {
           heading: 'Local Only',
-          body: 'Changes made here affect only your browser’s local IndexedDB storage. Export a JSON backup on the Data page before testing destructive actions.',
+          body: 'Changes made here affect only your browser’s local IndexedDB storage. Export a JSON backup under Options → Import & Export before testing destructive actions.',
         },
       ],
     };

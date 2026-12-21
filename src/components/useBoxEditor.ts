@@ -108,7 +108,7 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
         await db.game_configs.update(row.id!, { configData: JSON.stringify(validated.config) });
         // A newer draft may have arrived while this write was in flight.
         if (pendingCfg.current == null) setCfg(validated.config);
-        setMsg(validated.warnings.length > 0 ? `Saved with fixes:\n${formatConfigIssues(validated.warnings)}` : '');
+        setMsg(validated.warnings.length > 0 ? `Saved with fixes:\n${formatConfigIssues(validated.warnings)}` : 'Box saved.');
       } catch (e) {
         logError('config save', e, { configId });
         toast(`Could not save config: ${errorMessage(e)}`, 'error');
@@ -150,7 +150,7 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
   useEffect(() => {
     if (dragRef.current) return;
     const current = rectOfKey(sel, cfg);
-    if (current) setRect({ ...current });
+    setRect(current ? { ...current } : defaultSlotRect());
   }, [sel, cfg]);
 
   function onFile(f: File) {
@@ -320,9 +320,36 @@ export function useBoxEditor(configId: string | undefined): BoxEditorController 
   function endDrag(e: React.PointerEvent<HTMLCanvasElement>) {
     if (e.pointerId !== pointerRef.current) return;
     pointerRef.current = null;
-    if (e.type === 'pointercancel' && dragRef.current) setRect(dragRef.current.startRect);
+    const drag = dragRef.current;
     dragRef.current = null;
     setCursor('crosshair');
+    if (!drag) return;
+    if (e.type === 'pointercancel') {
+      setRect(drag.startRect);
+      return;
+    }
+    // Persist the finished drag immediately into the draft config so switching
+    // fields never silently discards the box edit.
+    const nextRect = dragRect(drag, toNorm(e));
+    setRect(nextRect);
+    if (cfg) {
+      let next: GameConfigData = { ...cfg };
+      if (FIELD_KEYS.includes(sel)) {
+        next = { ...next, [sel]: { ...nextRect } };
+      } else {
+        const [cat, idx] = sel.split(':');
+        const listKey = listKeyOf(cat);
+        const list = [...(next[listKey] ?? [])];
+        const target = list[Number(idx)];
+        if (target) {
+          list[Number(idx)] = { ...target, ocrRect: { ...nextRect } };
+          next = { ...next, [listKey]: list };
+        }
+      }
+      pendingCfg.current = next;
+      setCfg(next);
+      saveDraft(next);
+    }
   }
 
   /** Immediate write for discrete actions (toggles, add/delete, Save rect). */

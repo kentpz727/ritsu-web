@@ -33,9 +33,10 @@ export function ScoreListItem({
   const diffName = s.difficultyName.trim();
   const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
   const diffVal = s.difficultyVal.trim();
+  const hasDiffVal = showLevel && diffVal !== '' && diffVal !== '0' && diffVal !== '0.0';
   const segments = [
     hasDiffName ? `[${diffName}]` : null,
-    showLevel && diffVal ? diffVal : null,
+    hasDiffVal ? diffVal : null,
     showRank ? s.playRank : null,
     showAccuracy ? `${s.accuracy.toFixed(2)}%` : null,
   ].filter(Boolean);

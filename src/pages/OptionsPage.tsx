@@ -58,11 +58,19 @@ export default function OptionsPage() {
   function onExportConfigs() {
     return runBackupAction('Config export', async () => {
       const configs = await listConfigs();
-      const payload = configs.map((c) => ({
-        gameName: c.gameName,
-        configVersion: c.configVersion,
-        configData: JSON.parse(c.configData) as unknown,
-      }));
+      const payload = configs.map((c) => {
+        let configData: unknown = c.configData;
+        try {
+          configData = JSON.parse(c.configData) as unknown;
+        } catch {
+          // Keep raw string if a stored config is malformed so export doesn't abort.
+        }
+        return {
+          gameName: c.gameName,
+          configVersion: c.configVersion,
+          configData,
+        };
+      });
       downloadFile(`ritsu-configs-${Date.now()}.json`, JSON.stringify(payload, null, 2));
       return `Exported ${configs.length} config${configs.length === 1 ? '' : 's'}.`;
     });
@@ -72,7 +80,9 @@ export default function OptionsPage() {
     return runBackupAction('Config import', async () => {
       const raw: unknown = JSON.parse(await file.text());
       const list = Array.isArray(raw) ? raw : [raw];
+      const existingByName = new Map((await listConfigs()).map((c) => [c.gameName, c]));
       let imported = 0;
+      let unchanged = 0;
       const errors: string[] = [];
       for (const entry of list) {
         if (!entry || typeof entry !== 'object') continue;
@@ -90,15 +100,20 @@ export default function OptionsPage() {
         const ver = Number.isFinite(Number(rec.configVersion))
           ? Math.max(1, Math.trunc(Number(rec.configVersion)))
           : (result.config.configVersion ?? 1);
+        const existing = existingByName.get(result.config.gameName);
+        const willWrite = !existing || existing.deletedAt != null || ver > existing.configVersion;
         await upsertConfig(result.config.gameName, JSON.stringify(result.config), ver);
-        imported++;
+        if (willWrite) imported++;
+        else unchanged++;
       }
-      if (imported === 0 && errors.length > 0) {
+      if (imported === 0 && unchanged === 0 && errors.length > 0) {
         throw new Error(errors[0]);
       }
       return (
-        `Imported ${imported} config${imported === 1 ? '' : 's'} from ${file.name}.` +
-        (errors.length > 0 ? ` (${errors.length} skipped due to validation errors)` : '')
+        `Imported ${imported} config${imported === 1 ? '' : 's'} from ${file.name}` +
+        (unchanged > 0 ? ` (${unchanged} unchanged — existing version is newer or equal)` : '') +
+        (errors.length > 0 ? ` (${errors.length} skipped due to validation errors)` : '') +
+        '.'
       );
     });
   }

@@ -54,7 +54,7 @@ export function ScoreDetail({
   const diffName = s.difficultyName.trim();
   const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
   const diffVal = s.difficultyVal.trim();
-  const hasDiffVal = showLevel && diffVal !== '';
+  const hasDiffVal = showLevel && diffVal !== '' && diffVal !== '0' && diffVal !== '0.0';
   const showDiffRow = hasDiffName || hasDiffVal;
   const showScoreRow = showScore || showCombo;
   const showJudgments = !config || (config.judgments?.length ?? 0) > 0;

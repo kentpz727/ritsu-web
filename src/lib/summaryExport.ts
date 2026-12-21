@@ -12,6 +12,21 @@ export interface SummaryExportData {
   mode?: SummaryExportMode;
 }
 
+function getThemeColors() {
+  const s = getComputedStyle(document.documentElement);
+  const pick = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
+  return {
+    bg: pick('--bg', '#081625'),
+    panel: pick('--panel', '#102338'),
+    card: pick('--card', '#13304f'),
+    text: pick('--text', '#e6f3f4'),
+    muted: pick('--muted', '#aabed0'),
+    accent: pick('--accent', '#5df3ff'),
+    rank: pick('--rank', '#7ed8fa'),
+    line: pick('--line', 'rgba(230, 243, 244, 0.16)'),
+  };
+}
+
 const COLORS = {
   bg: '#081625',
   panel: '#102338',
@@ -188,7 +203,7 @@ function drawTopGames(
     ctx.fillStyle = COLORS.muted;
     ctx.font = '600 17px system-ui, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`${g.plays} plays`, x + w - 38, ry + rowH / 2 + 7);
+    ctx.fillText(`${g.plays} ${g.plays === 1 ? 'play' : 'plays'}`, x + w - 38, ry + rowH / 2 + 7);
     ctx.textAlign = 'left';
   });
 }
@@ -282,20 +297,49 @@ function drawActivity(
   h: number,
   maxBars: number,
 ) {
-  const vals = data.activityValues.slice(-maxBars);
-  const lbls = data.activityLabels.slice(-maxBars);
-  const chartX = x + 32;
+  // Bucket/aggregate long spans instead of silently dropping earlier bars.
+  let vals = data.activityValues;
+  let lbls = data.activityLabels;
+  if (vals.length > maxBars) {
+    const groupSize = Math.ceil(vals.length / maxBars);
+    const nextV: number[] = [];
+    const nextL: string[] = [];
+    for (let i = 0; i < vals.length; i += groupSize) {
+      const chunk = vals.slice(i, i + groupSize);
+      nextV.push(chunk.reduce((a, b) => a + b, 0));
+      nextL.push(lbls[i] ?? '');
+    }
+    vals = nextV;
+    lbls = nextL;
+  }
+  const chartX = x + 46;
   const chartY = y + 86;
-  const chartW = w - 64;
+  const chartW = w - 78;
   const chartH = h - 144;
-  const maxVal = Math.max(...vals, 1);
+  const rawMax = Math.max(...vals, 0);
+  const step = rawMax <= 4 ? 1 : Math.ceil(rawMax / 4);
+  const maxVal = Math.max(step, Math.ceil(rawMax / step) * step);
 
-  ctx.strokeStyle = COLORS.line;
+  ctx.font = '500 12px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  for (let t = 0; t <= maxVal; t += step) {
+    const ty = chartY + chartH - (t / maxVal) * (chartH - 16);
+    ctx.strokeStyle = t === 0 ? COLORS.muted : COLORS.line;
+    ctx.lineWidth = t === 0 ? 2 : 1;
+    ctx.beginPath();
+    ctx.moveTo(chartX, ty);
+    ctx.lineTo(chartX + chartW, ty);
+    ctx.stroke();
+    ctx.fillStyle = COLORS.muted;
+    ctx.fillText(String(t), chartX - 8, ty + 4);
+  }
+  ctx.textAlign = 'left';
+
+  ctx.strokeStyle = COLORS.muted;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(chartX, chartY);
   ctx.lineTo(chartX, chartY + chartH);
-  ctx.lineTo(chartX + chartW, chartY + chartH);
   ctx.stroke();
 
   if (vals.length === 0) {
@@ -345,6 +389,7 @@ export async function renderSummaryPng(data: SummaryExportData): Promise<Blob> {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
+  Object.assign(COLORS, getThemeColors());
 
   drawBackground(ctx, w, h);
 

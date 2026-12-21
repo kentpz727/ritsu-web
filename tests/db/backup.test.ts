@@ -155,7 +155,7 @@ describe('P-01 backup/restore round trip', () => {
 
     const report = await importFromJson(JSON.stringify(payload));
 
-    expect(report).toEqual({ imported: 1, skipped: 0, skippedGames: [], duplicates: 0, configsImported: 1 });
+    expect(report).toEqual({ imported: 1, skipped: 0, skippedGames: [], duplicates: 0, configsImported: 0 });
     const configs = await listConfigs();
     expect(configs).toHaveLength(1);
     expect(configs[0].configVersion).toBe(5);

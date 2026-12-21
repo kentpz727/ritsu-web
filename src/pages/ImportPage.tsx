@@ -311,16 +311,22 @@ export default function ImportPage() {
           g.difficultySortValue = parseDifficultySort(val);
         } else if (editField.label === 'Rank') g.playRank = val;
         else if (editField.label === 'Score') {
-          const n = Number(val.replace(/,/g, ''));
-          g.totalScore = Number.isFinite(n) ? n : 0;
+          const cleaned = val.replace(/,/g, '');
+          const n = Number(cleaned);
+          if (!cleaned || !Number.isFinite(n) || n < 0) return j;
+          g.totalScore = Math.trunc(n);
           display = String(g.totalScore);
         } else if (editField.label === 'Combo') {
-          const n = Number(val.replace(/,/g, ''));
-          g.maxCombo = Number.isFinite(n) ? n : 0;
+          const cleaned = val.replace(/,/g, '');
+          const n = Number(cleaned);
+          if (!cleaned || !Number.isFinite(n) || n < 0) return j;
+          g.maxCombo = Math.trunc(n);
           display = `${g.maxCombo}`;
         } else if (editField.label === 'Accuracy') {
-          const n = Number(val.replace(/%/g, ''));
-          g.accuracy = Number.isFinite(n) ? n : 0;
+          const cleaned = val.replace(/%/g, '');
+          const n = Number(cleaned);
+          if (!cleaned || !Number.isFinite(n) || n < 0 || n > 100) return j;
+          g.accuracy = n;
           display = `${g.accuracy}`;
         } else if (meta.detailKey && meta.category) {
           const idx = details.findIndex((d) => d.key === meta.detailKey);
@@ -405,7 +411,7 @@ export default function ImportPage() {
             }
           />
         )}
-        {canImport && <p className="muted">Complete reads save automatically.</p>}
+        {canImport && !reviewBeforeSave && <p className="muted">Complete reads save automatically.</p>}
         {busy && (
           <p className="muted" role="status">
             Reading screenshots… Leaving this page stops the batch.

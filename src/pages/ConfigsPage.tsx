@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { listConfigs, listDeletedConfigs, setGameIcon, softDeleteConfig, restoreConfig, countScoresForConfig, upsertConfig, updateConfigDetails, downloadFile, type GameConfigRow } from '../lib/db/dexie.ts';
-import { formatConfigIssues, parseGameConfig, validateGameConfigJson, validateGameConfigObject } from '../lib/config/types.ts';
+import { formatConfigIssues, parseGameConfig, validateGameConfigJson, validateGameConfigObject, type ConfigField, type ConfigFieldType } from '../lib/config/types.ts';
 import { canConfirmDelete, configDeleteImpact } from '../lib/config/deleteImpact.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import { GameIcon, fileToIconBlob } from '../components/gameIcon.tsx';
@@ -26,10 +26,10 @@ export default function ConfigsPage() {
   const [editVersion, setEditVersion] = useState('1');
   const [editUseRankOcr, setEditUseRankOcr] = useState(true);
   const [editUseAccuracyOcr, setEditUseAccuracyOcr] = useState(false);
-  const [editMisc, setEditMisc] = useState<Array<{ key: string; label: string; shortLabel?: string; type: 'boolean' | 'text' }>>([]);
+  const [editMisc, setEditMisc] = useState<ConfigField[]>([]);
   const [newMiscKey, setNewMiscKey] = useState('');
   const [newMiscLabel, setNewMiscLabel] = useState('');
-  const [newMiscType, setNewMiscType] = useState<'boolean' | 'text'>('boolean');
+  const [newMiscType, setNewMiscType] = useState<ConfigFieldType>('boolean');
   const [editJson, setEditJson] = useState('');
   const [editIcon, setEditIcon] = useState<Blob | null>(null);
   const [editErr, setEditErr] = useState('');
@@ -110,14 +110,7 @@ export default function ConfigsPage() {
       const parsed = parseGameConfig(c.configData);
       setEditUseRankOcr(parsed.useRankOcr ?? true);
       setEditUseAccuracyOcr(parsed.useAccuracyOcr ?? false);
-      setEditMisc(
-        (parsed.misc ?? []).map((m) => ({
-          key: m.key,
-          label: m.label,
-          ...(m.shortLabel ? { shortLabel: m.shortLabel } : {}),
-          type: m.type === 'boolean' ? 'boolean' : 'text',
-        })),
-      );
+      setEditMisc((parsed.misc ?? []).map((m) => ({ ...m })));
       setNewMiscKey('');
       setNewMiscLabel('');
       setNewMiscType('boolean');
@@ -125,7 +118,13 @@ export default function ConfigsPage() {
     } catch {
       setEditUseRankOcr(true);
       setEditUseAccuracyOcr(false);
-      setEditMisc([]);
+      // Keep any raw JSON misc array intact if full validation failed.
+      try {
+        const raw = JSON.parse(c.configData) as Record<string, unknown>;
+        setEditMisc(Array.isArray(raw.misc) ? raw.misc.filter((m): m is ConfigField => Boolean(m && typeof m === 'object' && typeof (m as ConfigField).key === 'string')) : []);
+      } catch {
+        setEditMisc([]);
+      }
       setEditJson(c.configData);
     }
   }
@@ -152,13 +151,8 @@ export default function ConfigsPage() {
       if (Array.isArray(obj.misc)) {
         setEditMisc(
           obj.misc
-            .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
-            .map((m) => ({
-              key: typeof m.key === 'string' ? m.key : '',
-              label: typeof m.label === 'string' ? m.label : '',
-              ...(typeof m.shortLabel === 'string' && m.shortLabel ? { shortLabel: m.shortLabel } : {}),
-              type: m.type === 'boolean' ? 'boolean' : 'text',
-            })),
+            .filter((m): m is ConfigField => Boolean(m && typeof m === 'object'))
+            .map((m) => ({ ...m })),
         );
       }
     } catch {
@@ -205,7 +199,8 @@ export default function ConfigsPage() {
     await updateConfigDetails(editTarget.id, clean, JSON.stringify(validated.config), ver);
     setEditTarget(null);
     setEditErr('');
-    setMsg(`Updated ${clean} (v${ver}).`);
+    const warns = validated.warnings.map((w) => `${w.path}: ${w.message}`);
+    setMsg(`Updated ${clean} (v${ver}).` + (warns.length > 0 ? `\n${warns.join('\n')}` : ''));
   }
 
   async function importJson(text: string) {
@@ -510,7 +505,7 @@ export default function ConfigsPage() {
                       <span className="pill" style={{ fontSize: 11 }}>{m.key}</span>
                       <span style={{ fontSize: 13, flex: 1, minWidth: 0 }}>{m.label}</span>
                       <span className="muted" style={{ fontSize: 11 }}>
-                        {m.type === 'boolean' ? 'Achievement (bool)' : 'Text'}
+                        {m.type === 'boolean' ? 'Achievement (bool)' : m.type === 'number' ? 'Number' : 'Text'}
                       </span>
                       <button
                         className="icon-btn"
@@ -549,9 +544,13 @@ export default function ConfigsPage() {
                   style={{ maxWidth: 118, fontSize: 12 }}
                   aria-label="Misc field type"
                   value={newMiscType}
-                  onChange={(e) => setNewMiscType(e.target.value === 'text' ? 'text' : 'boolean')}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setNewMiscType(v === 'text' ? 'text' : v === 'number' ? 'number' : 'boolean');
+                  }}
                 >
                   <option value="boolean">Achievement</option>
+                  <option value="number">Number</option>
                   <option value="text">Text</option>
                 </select>
                 <button
@@ -564,11 +563,27 @@ export default function ConfigsPage() {
                       setEditErr('Enter both a key and label for the achievement/misc field.');
                       return;
                     }
-                    if (editMisc.some((m) => m.key.toLowerCase() === k.toLowerCase())) {
-                      setEditErr(`Field key "${k}" already exists.`);
+                    const existingKeys = new Set(editMisc.map((m) => m.key.toLowerCase()));
+                    try {
+                      const raw = JSON.parse(editJson) as Record<string, unknown>;
+                      for (const listKey of ['judgments', 'metrics', 'misc'] as const) {
+                        const list = raw[listKey];
+                        if (Array.isArray(list)) {
+                          for (const item of list) {
+                            if (item && typeof item === 'object' && typeof (item as ConfigField).key === 'string') {
+                              existingKeys.add((item as ConfigField).key.toLowerCase());
+                            }
+                          }
+                        }
+                      }
+                    } catch {
+                      // Use editMisc keys if raw JSON is temporarily invalid.
+                    }
+                    if (existingKeys.has(k.toLowerCase())) {
+                      setEditErr(`Field key "${k}" already exists in this config.`);
                       return;
                     }
-                    const next = [...editMisc, { key: k, label: lbl, type: newMiscType }];
+                    const next: ConfigField[] = [...editMisc, { key: k, label: lbl, type: newMiscType }];
                     setEditMisc(next);
                     syncEditJsonPatch({ misc: next });
                     setNewMiscKey('');

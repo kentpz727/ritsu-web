@@ -20,25 +20,27 @@ export default function GameDetailsPage() {
   // Android GameDetailsScreen parity (default Score mode): one best record per
   // chart, sorted by score desc — not raw plays sorted by accuracy.
   const chartBest = useMemo(() => {
-    const m = new Map<string, typeof rows>();
+    const m = new Map<string, { label: string; rs: typeof rows }>();
     for (const r of rows) {
+      const key = JSON.stringify([r.score.songTitle, r.score.difficultyName, r.score.difficultyVal]);
       const dn = r.score.difficultyName.trim();
       const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', r.score.difficultyVal.trim()].filter(Boolean).join(' ');
-      const k = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
-      const arr = m.get(k) ?? [];
-      arr.push(r);
-      m.set(k, arr);
+      const label = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
+      const cur = m.get(key) ?? { label, rs: [] as typeof rows };
+      cur.rs.push(r);
+      m.set(key, cur);
     }
     return [...m.entries()]
-      .map(([chart, rs]) => ({
-        chart,
+      .map(([key, { label, rs }]) => ({
+        key,
+        chart: label,
         best: rs.reduce((a, b) => (b.score.totalScore > a.score.totalScore ? b : a)),
         plays: rs.length,
       }))
       .sort((a, b) => b.best.score.totalScore - a.best.score.totalScore)
       .slice(0, 20)
       .map((c) => ({
-        key: c.chart,
+        key: c.key,
         primary: c.chart,
         secondary: `${c.best.score.playRank} - ${c.best.score.totalScore.toLocaleString()} · ${c.best.score.accuracy.toFixed(2)}% · ${c.plays} play${c.plays === 1 ? '' : 's'}`,
         to: chartPath(c.best.score),
@@ -48,12 +50,13 @@ export default function GameDetailsPage() {
   const topCharts = useMemo(() => {
     const m = new Map<string, { plays: number; label: string; to: string }>();
     for (const r of rows) {
+      const key = JSON.stringify([r.score.songTitle, r.score.difficultyName, r.score.difficultyVal]);
       const dn = r.score.difficultyName.trim();
       const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', r.score.difficultyVal.trim()].filter(Boolean).join(' ');
-      const k = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
-      const cur = m.get(k) ?? { plays: 0, label: k, to: chartPath(r.score) };
+      const label = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
+      const cur = m.get(key) ?? { plays: 0, label, to: chartPath(r.score) };
       cur.plays++;
-      m.set(k, cur);
+      m.set(key, cur);
     }
     return [...m.entries()]
       .sort((a, b) => b[1].plays - a[1].plays)
@@ -63,18 +66,19 @@ export default function GameDetailsPage() {
   // Same song with different difficulties must not share a line: one connected
   // series per chart (top 10 by plays).
   const chartSplit = useMemo(() => {
-    const groups = new Map<string, typeof rows>();
+    const groups = new Map<string, { label: string; rs: typeof rows }>();
     for (const r of rows) {
+      const key = JSON.stringify([r.score.songTitle, r.score.difficultyName, r.score.difficultyVal]);
       const dn = r.score.difficultyName.trim();
       const diff = [dn && dn.toLowerCase() !== 'unknown' ? dn : '', r.score.difficultyVal.trim()].filter(Boolean).join(' ');
-      const k = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
-      const arr = groups.get(k) ?? [];
-      arr.push(r);
-      groups.set(k, arr);
+      const label = diff ? `${r.score.songTitle} [${diff}]` : r.score.songTitle;
+      const cur = groups.get(key) ?? { label, rs: [] as typeof rows };
+      cur.rs.push(r);
+      groups.set(key, cur);
     }
-    const ranked = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+    const ranked = [...groups.values()].sort((a, b) => b.rs.length - a.rs.length);
     return {
-      series: ranked.slice(0, 10).map(([chart, rs]) => ({ name: chart, scores: rs.map((x) => x.score) })),
+      series: ranked.slice(0, 10).map(({ label, rs }) => ({ name: label, scores: rs.map((x) => x.score) })),
       hiddenCount: Math.max(0, ranked.length - 10),
     };
   }, [rows]);
@@ -94,7 +98,7 @@ export default function GameDetailsPage() {
             <div>
               <h1 className="page-title" style={{ marginBottom: 2 }}>{name}</h1>
               <p className="muted" style={{ margin: 0 }}>
-                {rows.length} {rows.length === 1 ? 'play' : 'plays'} · {new Set(rows.map((r) => r.score.songTitle)).size} charts
+                {rows.length} {rows.length === 1 ? 'play' : 'plays'} · {topCharts.length} {topCharts.length === 1 ? 'chart' : 'charts'}
               </p>
             </div>
           </div>

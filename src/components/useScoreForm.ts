@@ -59,8 +59,8 @@ export function useScoreForm(config: GameConfigData | null, initial?: ScoreFormI
   const showCombo = hasSlot(config, 'comboRect');
   const showAccuracy = isAccuracyEnabled(config);
   const showRank = isRankEnabled(config);
-  // No visible accuracy in the screenshot: derive it from the judgments.
-  const computedMode = !!config && !config.useAccuracyOcr && !config.accuracyRect;
+  // No visible accuracy in the screenshot: derive it from the judgments (only when judgments exist).
+  const computedMode = !!config && !config.useAccuracyOcr && !config.accuracyRect && (config.judgments?.length ?? 0) > 0;
   const judgmentVals = useMemo(() => {
     const vals: Record<string, number> = {};
     for (const j of config?.judgments ?? []) vals[j.key] = Number(dyn[j.key]) || 0;

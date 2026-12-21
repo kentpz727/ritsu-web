@@ -260,7 +260,6 @@ export default function DataPage() {
     }
     return [...m.entries()]
       .sort((a, b) => b[1].plays - a[1].plays)
-      .slice(0, 20)
       .map(([key, v]) => ({ key, ...v }));
   }, [period]);
 
@@ -276,7 +275,7 @@ export default function DataPage() {
       }
       return { f, v: rankingValue(counts, cfg, f.score, scoreSort) };
     });
-    return scored.sort((a, b) => b.v - a.v).slice(0, 20).map((s) => s.f);
+    return scored.sort((a, b) => b.v - a.v).map((s) => s.f);
   }, [period, configMap, scoreSort]);
 
   // Same split-series treatment as game details: one connected line per game.

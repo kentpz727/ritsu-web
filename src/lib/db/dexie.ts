@@ -2,6 +2,7 @@
 // Tables + indexes intentionally mirror Room so Android JSON/CSV exports stay importable.
 import Dexie, { type Table } from 'dexie';
 import { finiteOr } from '../numbers.ts';
+import { validateGameConfigJson } from '../config/schema.ts';
 
 export interface GameConfigRow {
   id?: number;
@@ -153,7 +154,10 @@ export interface SaveScoreResult {
   duplicate: boolean;
 }
 
-type NewScore = Omit<ScoreRow, 'id' | 'importTimestamp'> & { details: Array<Omit<ScoreDetailRow, 'detailId' | 'scoreId'>> };
+type NewScore = Omit<ScoreRow, 'id' | 'importTimestamp'> & {
+  importTimestamp?: number;
+  details: Array<Omit<ScoreDetailRow, 'detailId' | 'scoreId'>>;
+};
 
 /** Guard UI saves against a game config being removed in another tab. */
 export async function saveFullScoreForActiveConfig(input: NewScore): Promise<SaveScoreResult> {
@@ -184,7 +188,7 @@ export async function saveFullScore(input: NewScore): Promise<SaveScoreResult> {
       maxCombo: finiteOr(input.maxCombo),
       accuracy: finiteOr(input.accuracy),
       playTimestamp,
-      importTimestamp: Date.now(),
+      importTimestamp: finiteOr(input.importTimestamp, Date.now()),
     });
     if (input.details.length > 0) {
       await db.score_details.bulkAdd(input.details.map((d) => ({ ...d, scoreId: id })));
@@ -411,9 +415,13 @@ async function restoreBackup(payload: object): Promise<ImportReport> {
     const gameName = typeof c.gameName === 'string' ? c.gameName.trim() : '';
     const configData = typeof c.configData === 'string' ? c.configData : '';
     if (!gameName || !configData) continue;
+    const validated = validateGameConfigJson(configData);
+    if (!validated.config || validated.errors.length > 0) continue;
     const version = Number.isFinite(Number(c.configVersion)) ? Math.max(1, Math.trunc(Number(c.configVersion))) : 1;
-    await upsertConfig(gameName, configData, version);
-    configsImported++;
+    const existing = await db.game_configs.where('gameName').equals(gameName).first();
+    const shouldCount = !existing || existing.deletedAt != null || version > existing.configVersion;
+    await upsertConfig(gameName, JSON.stringify(validated.config), version);
+    if (shouldCount) configsImported++;
   }
 
   const configs = await listConfigs();
@@ -448,6 +456,7 @@ async function restoreBackup(payload: object): Promise<ImportReport> {
       accuracy: Number(g.accuracy) || 0,
       playRank: String(g.playRank ?? ''),
       playTimestamp: Number(g.playTimestamp) || Date.now(),
+      importTimestamp: Number.isFinite(Number(g.importTimestamp)) && Number(g.importTimestamp) > 0 ? Number(g.importTimestamp) : undefined,
       details: details.map((d) => ({ key: String(d.key), value: String(d.value), category: String(d.category) })),
     });
     if (saved.duplicate) duplicates++;

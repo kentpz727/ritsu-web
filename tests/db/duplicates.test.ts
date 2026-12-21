@@ -74,7 +74,7 @@ describe('P-09 duplicate score detection', () => {
     expect(await db.generic_scores.count()).toBe(10);
 
     const second = await importFromJson(exported);
-    expect(second).toMatchObject({ imported: 0, duplicates: 10, skipped: 0, configsImported: 1 });
+    expect(second).toMatchObject({ imported: 0, duplicates: 10, skipped: 0, configsImported: 0 });
     expect(await db.generic_scores.count()).toBe(10);
     expect(await db.score_details.count()).toBe(10);
   });

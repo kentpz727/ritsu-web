@@ -17,8 +17,31 @@ import { MaterialIcon } from './Icon.tsx';
  * When `config` is provided, only fields the game's config still defines are shown:
  * deleted metrics/slots never render.
  */
-export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; config?: GameConfigData | null; trackCounts?: { chart: number; song: number } | null }) {
+export function ScoreDetail({
+  item,
+  config,
+  trackCounts,
+  chartScores,
+  onSelectScore,
+}: {
+  item?: FullScore;
+  config?: GameConfigData | null;
+  trackCounts?: { chart: number; song: number } | null;
+  chartScores?: FullScore[];
+  onSelectScore?: (id: number) => void;
+}) {
   const [editing, setEditing] = useState(false);
+  const [topSort, setTopSort] = useState<'SCORE' | 'ACCURACY' | 'MAX_COMBO'>('SCORE');
+  const sortedChartScores = useMemo(() => {
+    if (!chartScores || chartScores.length === 0) return [];
+    const copy = [...chartScores];
+    copy.sort((a, b) => {
+      if (topSort === 'ACCURACY') return b.score.accuracy - a.score.accuracy;
+      if (topSort === 'MAX_COMBO') return b.score.maxCombo - a.score.maxCombo;
+      return b.score.totalScore - a.score.totalScore;
+    });
+    return copy;
+  }, [chartScores, topSort]);
   if (!item) return <div className="detail card">Click on a score to display here</div>;
   const s = item.score;
   const visible = filterDetailsByConfig(config, item.details);
@@ -36,6 +59,13 @@ export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; c
   const showScoreRow = showScore || showCombo;
   const showJudgments = !config || (config.judgments?.length ?? 0) > 0;
   const showMetrics = !config || (config.metrics?.length ?? 0) > 0;
+  const boolMiscKeys = new Set((config?.misc ?? []).filter((f) => f.type === 'boolean').map((f) => f.key));
+  const achievements = visible.misc.filter(
+    (m) => (boolMiscKeys.has(m.key) || m.display === 'Yes' || m.display === 'No') && m.value.trim().toLowerCase() === 'true',
+  );
+  const otherMisc = visible.misc.filter(
+    (m) => !boolMiscKeys.has(m.key) && m.display !== 'Yes' && m.display !== 'No' && m.display !== '—' && m.display.trim() !== '',
+  );
   return (
     <div className="detail">
       <div className="row detail-heading">
@@ -50,10 +80,15 @@ export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; c
         {showRank && s.playRank !== '' && <div className="rank-badge">{s.playRank}</div>}
         <div>
           {showDiffRow && (
-            <div>
-              {hasDiffName && <span className="pill">{diffName}</span>}
-              {hasDiffName && hasDiffVal ? ' ' : null}
-              {hasDiffVal && <span>{diffVal}</span>}
+            <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+              {hasDiffName ? (
+                <>
+                  <span className="pill">{diffName}</span>
+                  {hasDiffVal && <span>{diffVal}</span>}
+                </>
+              ) : (
+                <span className="pill">{diffVal}</span>
+              )}
             </div>
           )}
           {showAccuracy && <div style={{ fontSize: 16, marginTop: 6 }}>{s.accuracy.toFixed(2)}% Accuracy</div>}
@@ -64,8 +99,8 @@ export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; c
               {showCombo ? `${s.maxCombo}x Combo` : null}
             </div>
           )}
-          {visible.misc.length > 0 && (
-            <div className="muted">({visible.misc.map((m) => `${m.label}: ${m.display}`).join(', ')})</div>
+          {otherMisc.length > 0 && (
+            <div className="muted">({otherMisc.map((m) => `${m.label}: ${m.display}`).join(', ')})</div>
           )}
         </div>
       </div>
@@ -97,14 +132,94 @@ export function ScoreDetail({ item, config, trackCounts }: { item?: FullScore; c
           </div>
         </>
       )}
-      <div className="meta-row">
-        <span>Played<br />Imported</span>
-        <span>
+      {achievements.length > 0 && (
+        <>
+          <div className="section-label">Achievements</div>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {achievements.map((a, i) => (
+              <span className="pill" key={a.detailId ?? `${a.key}-${i}`}>{a.label}</span>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="card" style={{ marginTop: 14, padding: '10px 14px', display: 'grid', gap: 6, fontSize: 13 }}>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <span className="muted">Played</span>
+          <span>{formatFull(s.playTimestamp)}</span>
+        </div>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <span className="muted">Imported</span>
+          <span>{formatFull(s.importTimestamp)}</span>
+        </div>
+        <div className="muted" style={{ fontSize: 12, paddingTop: 2 }}>
           Tracked {trackCounts ? `${trackCounts.song} time${trackCounts.song === 1 ? '' : 's'}` : '…'} (
           {trackCounts ? `${trackCounts.chart} time${trackCounts.chart === 1 ? '' : 's'}` : '…'} for this chart)
-        </span>
-        <span className="right">{formatFull(s.playTimestamp)}<br />{formatFull(s.importTimestamp)}</span>
+        </div>
       </div>
+      {sortedChartScores.length > 0 && (
+        <>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: 14, marginBottom: 6 }}>
+            <div className="section-label" style={{ margin: 0 }}>Top Scores</div>
+            <div className="row" style={{ gap: 4 }}>
+              {(['SCORE', 'ACCURACY', 'MAX_COMBO'] as const).map((m) => (
+                <button
+                  key={m}
+                  className="more-link"
+                  aria-pressed={topSort === m}
+                  onClick={() => setTopSort(m)}
+                >
+                  {m === 'SCORE' ? 'Score' : m === 'ACCURACY' ? 'Accuracy' : 'Combo'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: 'grid', gap: 6 }}>
+            {sortedChartScores.map((entry, idx) => {
+              const es = entry.score;
+              const isCurrent = es.id === s.id;
+              const meta = [
+                showRank && es.playRank ? es.playRank : null,
+                showScore ? es.totalScore.toLocaleString() : null,
+                showAccuracy ? `${es.accuracy.toFixed(2)}%` : null,
+                showCombo ? `${es.maxCombo}x` : null,
+              ].filter(Boolean).join(' - ');
+              const content = (
+                <>
+                  <span className="muted" style={{ minWidth: 24, textAlign: 'right' }}>#{idx + 1}</span>
+                  <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                    <div style={{ fontSize: 13, fontWeight: isCurrent ? 700 : 500 }}>{meta}</div>
+                    <div className="muted" style={{ fontSize: 11 }}>{formatFull(es.playTimestamp)}</div>
+                  </span>
+                </>
+              );
+              if (onSelectScore && es.id != null) {
+                return (
+                  <button
+                    key={es.id}
+                    className="btn"
+                    aria-current={isCurrent ? 'true' : undefined}
+                    style={{
+                      width: '100%',
+                      justifyContent: 'flex-start',
+                      gap: 10,
+                      padding: '8px 12px',
+                      borderColor: isCurrent ? 'var(--accent)' : undefined,
+                    }}
+                    onClick={() => onSelectScore(es.id!)}
+                  >
+                    {content}
+                  </button>
+                );
+              }
+              return (
+                <div key={es.id ?? idx} className="row" style={{ gap: 10, padding: '8px 12px' }}>
+                  {content}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }

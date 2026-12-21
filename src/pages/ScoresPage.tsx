@@ -110,20 +110,27 @@ export default function ScoresPage() {
     if (compact) window.scrollTo(0, 0);
   }
 
-  // Android parity (getTrackCountForSong/Chart): plays of the song across all
-  // difficulties, and plays of this exact chart — not a hardcoded 1.
-  const trackCounts = useMemo(() => {
-    if (!selected) return null;
+  // Android parity (getTrackCountForSong/Chart & getScoresForChart): plays of
+  // the song across all difficulties, and plays of this exact chart.
+  const chartInfo = useMemo(() => {
+    if (!selected) return { trackCounts: null, chartScores: [] as typeof all };
     const s = selected.score;
-    let chart = 0;
+    const chartScores = [];
     let song = 0;
     for (const f of all ?? []) {
       if (f.score.configId !== s.configId || f.score.songTitle !== s.songTitle) continue;
       song++;
-      if (f.score.difficultyName === s.difficultyName && f.score.difficultyVal === s.difficultyVal) chart++;
+      if (f.score.difficultyName === s.difficultyName && f.score.difficultyVal === s.difficultyVal) {
+        chartScores.push(f);
+      }
     }
-    return { chart, song };
+    return { trackCounts: { chart: chartScores.length, song }, chartScores };
   }, [all, selected]);
+
+  function handleSelectChartScore(id: number) {
+    setSelectedId(id);
+    if (compact) nav('.', { replace: true, state: { mobileScoreId: id } });
+  }
 
   return (
     <div className="split">
@@ -214,7 +221,14 @@ export default function ScoresPage() {
             )}
             {selected ? (
               <>
-                <ScoreDetail key={selected.score.id} item={selected} config={configMap?.get(selected.score.configId)} trackCounts={trackCounts} />
+                <ScoreDetail
+                  key={selected.score.id}
+                  item={selected}
+                  config={configMap?.get(selected.score.configId)}
+                  trackCounts={chartInfo.trackCounts}
+                  chartScores={chartInfo.chartScores}
+                  onSelectScore={handleSelectChartScore}
+                />
                 <div className="row" style={{ marginTop: 16 }}>
                   <Link className="btn" to={chartPath(selected.score)}>
                     <MaterialIcon name="auto_graph" size={16} />

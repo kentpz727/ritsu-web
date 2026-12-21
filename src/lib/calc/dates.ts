@@ -18,7 +18,7 @@ export function formatFull(ts: number): string {
   return new Date(ts).toLocaleString([], { month: 'numeric', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-export type ScoreSort = 'PLAY' | 'IMPORT' | 'SCORE' | 'ACCURACY';
+export type ScoreSort = 'PLAY' | 'IMPORT' | 'SCORE' | 'ACCURACY' | 'COMBO' | 'RANK';
 
 /** Timestamp -> local `datetime-local` input value (no UTC shift). */
 export function toLocalInputValue(ts: number): string {

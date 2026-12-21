@@ -10,11 +10,21 @@ import {
   type BenchGeneric,
 } from '../lib/ocr/bench.ts';
 import { parseGameConfig, type GameConfigData } from '../lib/config/types.ts';
+import { parseDifficultySort } from '../lib/calc/scoring.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import { subscribePastedFiles } from '../lib/pasteBus.ts';
 import { FileButton } from '../components/FileButton.tsx';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { OopsieState } from '../components/OopsieState.tsx';
+
+interface PendingJobData {
+  configId: number;
+  config: GameConfigData;
+  generic: BenchGeneric;
+  details: Array<{ key: string; value: string; category: string }>;
+  playTimestamp: number;
+  missing: string[];
+}
 
 interface Job {
   id: number;
@@ -23,14 +33,25 @@ interface Job {
   results: BenchField[];
   saved: boolean;
   saving?: boolean;
-  /** Set when the core trio (title/score/accuracy) read fine but other metrics failed. */
-  pending?: {
-    configId: number;
-    generic: BenchGeneric;
-    details: Array<{ key: string; value: string; category: string }>;
-    playTimestamp: number;
-    missing: string[];
-  };
+  pending?: PendingJobData;
+}
+
+const GENERIC_KEYS = new Set(['Title', 'Score', 'Difficulty', 'Level', 'Rank', 'Combo', 'Accuracy']);
+
+function fieldMeta(label: string, cfg?: GameConfigData): { kind: 'text' | 'number' | 'boolean'; detailKey?: string; category?: string } {
+  if (label === 'Score' || label === 'Combo' || label === 'Accuracy') return { kind: 'number' };
+  if (GENERIC_KEYS.has(label)) return { kind: 'text' };
+  if (cfg) {
+    for (const [list, category] of [
+      [cfg.judgments ?? [], 'Judgment'],
+      [cfg.metrics ?? [], 'Metric'],
+      [cfg.misc ?? [], 'Misc'],
+    ] as const) {
+      const f = list.find((item) => item.label === label);
+      if (f) return { kind: f.type === 'boolean' ? 'boolean' : f.type === 'text' ? 'text' : 'number', detailKey: f.key, category };
+    }
+  }
+  return { kind: 'text' };
 }
 
 function ScreenshotPreview({ file }: { file: File }) {
@@ -53,6 +74,9 @@ export default function ImportPage() {
   const [busy, setBusy] = useState(false);
   const [engine, setEngine] = useState<'tesseract' | 'paddle'>('tesseract');
   const [paddleLang, setPaddleLang] = useState('ch');
+  const [reviewBeforeSave, setReviewBeforeSave] = useState(false);
+  const [editField, setEditField] = useState<{ jobId: number; index: number; label: string; value: string; kind: 'text' | 'number' | 'boolean' } | null>(null);
+  const editDialogRef = useRef<HTMLDialogElement>(null);
   // Screenshots arriving via clipboard paste (Print Screen -> Ctrl+V).
   const [staged, setStaged] = useState<Array<{ id: number; file: File }>>([]);
   const [pasteMsg, setPasteMsg] = useState('');
@@ -152,25 +176,22 @@ export default function ImportPage() {
           });
           if (run.signal.aborted) break;
           const g = bench.generic;
-          if (bench.missing.length > 0) {
-            // Core trio present but something else failed: ask, don't silently drop.
-            const entryOk = (label: string) => bench.fields.some((r) => r.label === label && r.ok);
-            const coreComplete = entryOk('Title') && entryOk('Score') && entryOk('Accuracy');
+          const shouldPause = reviewBeforeSave || bench.missing.length > 0;
+          if (shouldPause) {
             patchJob(id, {
-              status: coreComplete
-                ? `Missing: ${bench.missing.join(', ')}`
-                : `Manual entry needed. Missing: ${bench.missing.join(', ')}`,
+              status: bench.missing.length > 0
+                ? `Needs review · Missing: ${bench.missing.join(', ')}`
+                : 'Ready to review — click any field to edit',
               results: bench.fields,
               saved: false,
-              pending: coreComplete
-                ? {
-                    configId: cid,
-                    generic: g,
-                    details: bench.details,
-                    playTimestamp: f.lastModified || Date.now(),
-                    missing: [...bench.missing],
-                  }
-                : undefined,
+              pending: {
+                configId: cid,
+                config: cfg,
+                generic: { ...g },
+                details: bench.details.map((d) => ({ ...d })),
+                playTimestamp: f.lastModified || Date.now(),
+                missing: [...bench.missing],
+              },
             });
             continue;
           }
@@ -229,7 +250,11 @@ export default function ImportPage() {
         details: p.details,
       });
       patchJob(job.id, {
-        status: saved.duplicate ? 'duplicate — already in library' : `saved ✓ (partial: ${p.missing.join(', ')})`,
+        status: saved.duplicate
+          ? 'duplicate — already in library'
+          : p.missing.length > 0
+            ? `saved ✓ (partial: ${p.missing.join(', ')})`
+            : `saved ✓ ${p.generic.accuracy.toFixed(2)}%`,
         saved: true,
         pending: undefined,
       });
@@ -240,6 +265,88 @@ export default function ImportPage() {
       pendingSaves.current.delete(job.id);
       patchJob(job.id, { saving: false });
     }
+  }
+
+  function openFieldEditor(job: Job, index: number) {
+    if (job.saved || !job.pending) return;
+    const field = job.results[index];
+    if (!field) return;
+    const meta = fieldMeta(field.label, job.pending.config);
+    let initial = field.value;
+    if (field.label === 'Title') initial = job.pending.generic.title;
+    else if (field.label === 'Difficulty') initial = job.pending.generic.difficultyName;
+    else if (field.label === 'Level') initial = job.pending.generic.difficultyVal;
+    else if (field.label === 'Rank') initial = job.pending.generic.playRank;
+    else if (field.label === 'Score') initial = String(job.pending.generic.totalScore);
+    else if (field.label === 'Combo') initial = String(job.pending.generic.maxCombo);
+    else if (field.label === 'Accuracy') initial = String(job.pending.generic.accuracy);
+    else if (meta.detailKey) {
+      const existing = job.pending.details.find((d) => d.key === meta.detailKey);
+      if (existing) initial = existing.value;
+      else if (meta.kind === 'boolean') initial = 'false';
+      else initial = '';
+    }
+    setEditField({ jobId: job.id, index, label: field.label, value: initial, kind: meta.kind });
+    requestAnimationFrame(() => editDialogRef.current?.showModal());
+  }
+
+  function applyFieldEdit() {
+    if (!editField) return;
+    setJobs((prev) =>
+      prev.map((j) => {
+        if (j.id !== editField.jobId || !j.pending) return j;
+        const p = j.pending;
+        const g: BenchGeneric = { ...p.generic };
+        let details = p.details.map((d) => ({ ...d }));
+        const meta = fieldMeta(editField.label, p.config);
+        const val = editField.value.trim();
+        let display = val || '—';
+
+        if (editField.label === 'Title') g.title = val;
+        else if (editField.label === 'Difficulty') g.difficultyName = val;
+        else if (editField.label === 'Level') {
+          g.difficultyVal = val;
+          g.difficultySortValue = parseDifficultySort(val);
+        } else if (editField.label === 'Rank') g.playRank = val;
+        else if (editField.label === 'Score') {
+          const n = Number(val.replace(/,/g, ''));
+          g.totalScore = Number.isFinite(n) ? n : 0;
+          display = String(g.totalScore);
+        } else if (editField.label === 'Combo') {
+          const n = Number(val.replace(/,/g, ''));
+          g.maxCombo = Number.isFinite(n) ? n : 0;
+          display = `${g.maxCombo}`;
+        } else if (editField.label === 'Accuracy') {
+          const n = Number(val.replace(/%/g, ''));
+          g.accuracy = Number.isFinite(n) ? n : 0;
+          display = `${g.accuracy}`;
+        } else if (meta.detailKey && meta.category) {
+          const idx = details.findIndex((d) => d.key === meta.detailKey);
+          const stored = meta.kind === 'boolean' ? (val === 'true' ? 'true' : 'false') : val;
+          if (idx >= 0) details[idx] = { ...details[idx], value: stored };
+          else details = [...details, { key: meta.detailKey, value: stored, category: meta.category }];
+          display = meta.kind === 'boolean' ? (stored === 'true' ? 'Detected' : 'Not detected') : stored || '—';
+        }
+
+        const results = j.results.map((r, i) =>
+          i === editField.index ? { ...r, value: display, ok: true, auto: false, guessedFrom: undefined } : r,
+        );
+        const missing = p.missing.filter((m) => m !== editField.label);
+        return {
+          ...j,
+          results,
+          status: missing.length > 0 ? `Missing: ${missing.join(', ')}` : 'Ready to save',
+          pending: { ...p, generic: g, details, missing },
+        };
+      }),
+    );
+    editDialogRef.current?.close();
+    setEditField(null);
+  }
+
+  async function saveAllReady() {
+    const ready = jobs.filter((j) => !j.saved && !j.saving && j.pending && j.pending.missing.length === 0);
+    for (const job of ready) await savePending(job);
   }
 
   const canImport = !busy && configs?.some((c) => c.id === configId);
@@ -324,6 +431,14 @@ export default function ImportPage() {
               PaddleOCR (beta)
             </label>
           </div>
+          <label style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={reviewBeforeSave}
+              onChange={(e) => setReviewBeforeSave(e.target.checked)}
+            />
+            Review & edit fields before saving (great for batch imports)
+          </label>
         </fieldset>
         {engine === 'paddle' && (
           <div className="row" style={{ marginTop: 8 }}>
@@ -386,6 +501,14 @@ export default function ImportPage() {
             </div>
           </div>
         )}
+        {jobs.filter((j) => !j.saved && j.pending && j.pending.missing.length === 0).length > 1 && (
+          <div className="row" style={{ marginTop: 12 }}>
+            <button className="btn primary" disabled={busy} onClick={() => void saveAllReady()}>
+              <MaterialIcon name="save" size={16} />
+              <span>Save all ready ({jobs.filter((j) => !j.saved && j.pending && j.pending.missing.length === 0).length})</span>
+            </button>
+          </div>
+        )}
         {jobs.map((j) => (
           <div key={j.id} style={{ marginTop: 8 }}>
             <div className="board-row">
@@ -397,33 +520,116 @@ export default function ImportPage() {
             {!j.saved && j.pending && (
               <div className="row" style={{ marginTop: 6 }}>
                 <button className="btn primary" disabled={j.saving} onClick={() => savePending(j)}>
-                  Save partial score
+                  <MaterialIcon name="save" size={16} />
+                  <span>{j.pending.missing.length > 0 ? 'Save partial score' : 'Save score'}</span>
                 </button>
               </div>
             )}
             {j.results.length > 0 && (
               <div className="row" style={{ gap: 6, marginTop: 4 }}>
-                {j.results.map((r, i) => (
-                  <span
-                    key={`${r.label}-${i}`}
-                    className="mini-sub"
-                    title={r.guessedFrom ? `raw: "${r.raw}"` : r.auto ? 'Automatic (no box / derived)' : undefined}
-                    style={{
-                      border: '1px solid #13304f',
-                      borderRadius: 6,
-                      padding: '2px 8px',
-                      opacity: r.ok ? 1 : 0.75,
-                    }}
-                  >
-                    {r.label}: {r.guessedFrom ? `≈${r.value}` : r.value} {r.ok ? '✓' : '✗'}
-                    {r.auto ? ' (auto)' : ''}
-                  </span>
-                ))}
+                {j.results.map((r, i) =>
+                  !j.saved && j.pending ? (
+                    <button
+                      type="button"
+                      key={`${r.label}-${i}`}
+                      className="more-link"
+                      title={`Click to edit ${r.label}`}
+                      onClick={() => openFieldEditor(j, i)}
+                      style={{ padding: '3px 8px', opacity: r.ok ? 1 : 0.8, borderColor: r.ok ? undefined : '#ff9d9d' }}
+                    >
+                      {r.label}: {r.guessedFrom ? `≈${r.value}` : r.value} {r.ok ? '✓' : '✗'}
+                      {r.auto ? ' (auto)' : ''}
+                    </button>
+                  ) : (
+                    <span
+                      key={`${r.label}-${i}`}
+                      className="mini-sub"
+                      title={r.guessedFrom ? `raw: "${r.raw}"` : r.auto ? 'Automatic (no box / derived)' : undefined}
+                      style={{
+                        border: '1px solid var(--line)',
+                        borderRadius: 6,
+                        padding: '2px 8px',
+                        opacity: r.ok ? 1 : 0.75,
+                      }}
+                    >
+                      {r.label}: {r.guessedFrom ? `≈${r.value}` : r.value} {r.ok ? '✓' : '✗'}
+                      {r.auto ? ' (auto)' : ''}
+                    </span>
+                  ),
+                )}
               </div>
             )}
           </div>
         ))}
       </div>
+
+      <dialog
+        ref={editDialogRef}
+        className="ritsu"
+        aria-label={editField ? `Edit ${editField.label}` : 'Edit field'}
+        onCancel={(e) => {
+          e.preventDefault();
+          editDialogRef.current?.close();
+          setEditField(null);
+        }}
+      >
+        {editField && (
+          <>
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+              <h2 style={{ margin: 0 }}>Edit {editField.label}</h2>
+              <button
+                className="icon-btn"
+                aria-label="Close"
+                onClick={() => {
+                  editDialogRef.current?.close();
+                  setEditField(null);
+                }}
+              >
+                <MaterialIcon name="close" />
+              </button>
+            </div>
+            {editField.kind === 'boolean' ? (
+              <select
+                className="input"
+                value={editField.value === 'true' ? 'true' : 'false'}
+                onChange={(e) => setEditField({ ...editField, value: e.target.value })}
+                style={{ marginBottom: 12 }}
+              >
+                <option value="true">Detected (true)</option>
+                <option value="false">Not detected (false)</option>
+              </select>
+            ) : (
+              <input
+                className="input"
+                autoFocus
+                type={editField.kind === 'number' ? 'text' : 'text'}
+                inputMode={editField.kind === 'number' ? 'decimal' : undefined}
+                value={editField.value}
+                onChange={(e) => setEditField({ ...editField, value: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') applyFieldEdit();
+                }}
+                style={{ marginBottom: 12 }}
+              />
+            )}
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button
+                className="btn"
+                onClick={() => {
+                  editDialogRef.current?.close();
+                  setEditField(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button className="btn primary" onClick={applyFieldEdit}>
+                <MaterialIcon name="save" size={16} />
+                <span>Apply</span>
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
     </div>
   );
 }

@@ -14,7 +14,7 @@ import { renderSummaryPng } from '../lib/summaryExport.ts';
 import { MaterialIcon } from '../components/Icon.tsx';
 import { ActivityCard, SummaryCard, TopChartsCard, TopGamesCard, TopScoresCard } from '../components/SummaryCards.tsx';
 
-type PeriodMode = 'day' | 'week' | 'month' | 'year' | 'range';
+type PeriodMode = 'all' | 'day' | 'week' | 'month' | 'year' | 'range';
 const EMPTY_SCORES: FullScore[] = [];
 
 function toDateInputValue(ts: number): string {
@@ -75,8 +75,26 @@ export default function DataPage() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [scoreSort, setScoreSort] = useState<'ACCURACY' | 'COMBO'>('ACCURACY');
+  const [selectedGames, setSelectedGames] = useState<string[]>([]);
+  const [diffFilter, setDiffFilter] = useState('');
   const [summaryPreview, setSummaryPreview] = useState<{ url: string; blob: Blob } | null>(null);
   const summaryDialogRef = useRef<HTMLDialogElement>(null);
+  const filterDialogRef = useRef<HTMLDialogElement>(null);
+
+  const gameOptions = useMemo(() => [...new Set(all.map((f) => f.gameName))].sort(), [all]);
+  const diffOptions = useMemo(() => [...new Set(all.map((f) => f.score.difficultyName).filter(Boolean))].sort(), [all]);
+  const filteredAll = useMemo(() => {
+    return all.filter(
+      (f) =>
+        (selectedGames.length === 0 || selectedGames.includes(f.gameName)) &&
+        (diffFilter === '' || f.score.difficultyName === diffFilter),
+    );
+  }, [all, selectedGames, diffFilter]);
+  const activeFilterCount = selectedGames.length + (diffFilter ? 1 : 0);
+
+  function toggleGame(name: string) {
+    setSelectedGames((prev) => (prev.includes(name) ? prev.filter((g) => g !== name) : [...prev, name]));
+  }
 
   useEffect(() => {
     return () => {
@@ -87,10 +105,28 @@ export default function DataPage() {
   // Scores + graph buckets for the selected granularity. Every branch uses the
   // user's local calendar days, so the graph always matches what the picker shows.
   const period = useMemo(() => {
+    if (mode === 'all') {
+      if (filteredAll.length === 0) return { list: filteredAll, labels: [], values: [], caption: 'Months' };
+      const counts = new Map<string, number>();
+      for (const f of filteredAll) {
+        const k = monthKey(f.score.playTimestamp);
+        counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
+      const keys = [...counts.keys()].sort();
+      return {
+        list: filteredAll,
+        labels: keys.map((k) => {
+          const [y, m] = k.split('-');
+          return `${y.slice(2)}/${m}`;
+        }),
+        values: keys.map((k) => counts.get(k) ?? 0),
+        caption: 'Months (All time)',
+      };
+    }
     if (mode === 'day') {
       const p = parseDateInput(dayStr) ?? new Date();
       const start = new Date(p.getFullYear(), p.getMonth(), p.getDate()).getTime();
-      const list = all.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < start + 864e5);
+      const list = filteredAll.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < start + 864e5);
       const values = new Array<number>(8).fill(0);
       for (const f of list) values[Math.min(7, Math.floor(new Date(f.score.playTimestamp).getHours() / 3))]++;
       return {
@@ -103,7 +139,7 @@ export default function DataPage() {
     if (mode === 'week') {
       const mon = mondayOfWeekInput(weekStr) ?? startOfWeekMonday(new Date());
       const start = mon.getTime();
-      const list = all.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < start + 7 * 864e5);
+      const list = filteredAll.filter((f) => f.score.playTimestamp >= start && f.score.playTimestamp < start + 7 * 864e5);
       const values = new Array<number>(7).fill(0);
       const labels: string[] = [];
       for (let i = 0; i < 7; i++) {
@@ -118,7 +154,7 @@ export default function DataPage() {
       };
     }
     if (mode === 'year') {
-      const list = all.filter((f) => new Date(f.score.playTimestamp).getFullYear() === year);
+      const list = filteredAll.filter((f) => new Date(f.score.playTimestamp).getFullYear() === year);
       const values = new Array<number>(12).fill(0);
       const labels: string[] = [];
       for (let i = 0; i < 12; i++) labels.push(new Date(year, i, 1).toLocaleDateString([], { month: 'short' }));
@@ -140,7 +176,7 @@ export default function DataPage() {
         clamped = true;
       }
       const end = sa + spanDays * 864e5;
-      const list = all.filter((f) => f.score.playTimestamp >= sa && f.score.playTimestamp < end);
+      const list = filteredAll.filter((f) => f.score.playTimestamp >= sa && f.score.playTimestamp < end);
       let labels: string[];
       let values: number[];
       let caption: string;
@@ -179,7 +215,7 @@ export default function DataPage() {
     for (let i = 0; i < 4; i++) {
       labels.push(`${mon}/${i * size + 1}-${mon}/${Math.min((i + 1) * size, dys)}`);
     }
-    const list = all.filter((f) => monthKey(f.score.playTimestamp) === month);
+    const list = filteredAll.filter((f) => monthKey(f.score.playTimestamp) === month);
     // True zeros: brand-new users see an empty graph, not placeholder bars.
     const values = [0, 0, 0, 0];
     for (const f of list) {
@@ -188,7 +224,7 @@ export default function DataPage() {
       values[Math.min(3, Math.floor((day - 1) / size))]++;
     }
     return { list, labels, values, caption: 'Weeks' };
-  }, [all, mode, dayStr, weekStr, month, year, fromStr, toStr]);
+  }, [filteredAll, mode, dayStr, weekStr, month, year, fromStr, toStr]);
   const months = useMemo(() => [...new Set(all.map((f) => monthKey(f.score.playTimestamp)))].sort().reverse(), [all]);
   const years = useMemo(() => {
     const set = new Set(all.map((f) => new Date(f.score.playTimestamp).getFullYear()));
@@ -267,6 +303,7 @@ export default function DataPage() {
   }
 
   const periodLabel = useMemo(() => {
+    if (mode === 'all') return 'All time';
     if (mode === 'day') return dayStr;
     if (mode === 'week') return weekStr;
     if (mode === 'month') return monthLabel(new Date(`${month}-02T12:00:00`).getTime());
@@ -370,6 +407,7 @@ export default function DataPage() {
           <option value="month">Month</option>
           <option value="year">Year</option>
           <option value="range">Range</option>
+          <option value="all">All time</option>
         </select>
         {mode === 'day' && (
           <input className="input" style={{ maxWidth: 200 }} type="date" value={dayStr} onChange={(e) => setDayStr(e.target.value)} aria-label="Day" />
@@ -397,6 +435,10 @@ export default function DataPage() {
           </>
         )}
         <span style={{ flex: 1 }} />
+        <button className="btn" onClick={() => filterDialogRef.current?.showModal()}>
+          <MaterialIcon name="filter_list" size={16} />
+          <span>{activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'}</span>
+        </button>
         <button className="btn primary" disabled={busy} onClick={() => void openSummaryPreview()}>
           <MaterialIcon name="share" size={16} />
           <span>Share summary PNG</span>
@@ -470,6 +512,46 @@ export default function DataPage() {
           </div>
         </section>
       </div>
+
+      <dialog ref={filterDialogRef} className="ritsu" aria-label="Filter data">
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>Filter data</h2>
+          <button className="icon-btn" aria-label="Close" onClick={() => filterDialogRef.current?.close()}>
+            <MaterialIcon name="close" />
+          </button>
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <div className="muted" style={{ marginBottom: 6 }}>Games (none selected = all)</div>
+          <div className="row" style={{ gap: 6 }}>
+            {gameOptions.map((g) => (
+              <button
+                key={g}
+                className="more-link"
+                aria-pressed={selectedGames.includes(g)}
+                onClick={() => toggleGame(g)}
+              >
+                {g}
+              </button>
+            ))}
+            {gameOptions.length === 0 && <span className="muted">No games yet.</span>}
+          </div>
+        </div>
+        <label style={{ fontSize: 12, display: 'block', marginBottom: 14 }}>
+          Difficulty
+          <select className="input" value={diffFilter} onChange={(e) => setDiffFilter(e.target.value)}>
+            <option value="">All difficulties</option>
+            {diffOptions.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </label>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn" onClick={() => { setSelectedGames([]); setDiffFilter(''); }}>
+            Clear filters
+          </button>
+          <button className="btn primary" onClick={() => filterDialogRef.current?.close()}>
+            Done
+          </button>
+        </div>
+      </dialog>
 
       <dialog ref={summaryDialogRef} className="ritsu" aria-label="Data Summary PNG" onCancel={(e) => { e.preventDefault(); closeSummaryPreview(); }}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>

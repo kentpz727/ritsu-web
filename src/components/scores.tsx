@@ -65,12 +65,14 @@ export function ScoreListItem({
             {s.songTitle}
           </span>
         </div>
-        <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 1 }}>
-          <span className="t2">{item.gameName}</span>
-          {achievements.map((a) => (
-            <span key={a} className="ach-pill" style={{ flex: 'none' }}>{a}</span>
-          ))}
-        </div>
+        {achievements.length > 0 && (
+          <div className="row" style={{ gap: 5, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
+            {achievements.map((a) => (
+              <span key={a} className="ach-pill" style={{ flex: 'none' }}>{a}</span>
+            ))}
+          </div>
+        )}
+        <div className="t2">{item.gameName}</div>
         <div className="t2">{segments.join(' - ')}</div>
         <div className="t3">{timeAgo(s.playTimestamp)}, {formatPlayTime(s.playTimestamp)}</div>
       </span>

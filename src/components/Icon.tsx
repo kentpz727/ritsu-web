@@ -23,7 +23,8 @@ export type MaterialIconName =
   | 'settings'
   | 'share'
   | 'upload'
-  | 'videogame_asset';
+  | 'videogame_asset'
+  | 'zoom_in';
 
 interface MaterialIconProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'children'> {
   name: MaterialIconName;

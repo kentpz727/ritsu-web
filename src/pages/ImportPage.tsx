@@ -11,6 +11,7 @@ import {
 } from '../lib/ocr/bench.ts';
 import { parseGameConfig, type GameConfigData } from '../lib/config/types.ts';
 import { parseDifficultySort } from '../lib/calc/scoring.ts';
+import { getImagePlayTimestamp } from '../lib/imageTimestamp.ts';
 import { errorMessage, logError } from '../lib/errors.ts';
 import { subscribePastedFiles } from '../lib/pasteBus.ts';
 import { FileButton } from '../components/FileButton.tsx';
@@ -177,6 +178,7 @@ export default function ImportPage() {
           if (run.signal.aborted) break;
           const g = bench.generic;
           const shouldPause = reviewBeforeSave || bench.missing.length > 0;
+          const playTimestamp = await getImagePlayTimestamp(f);
           if (shouldPause) {
             patchJob(id, {
               status: bench.missing.length > 0
@@ -189,7 +191,7 @@ export default function ImportPage() {
                 config: cfg,
                 generic: { ...g },
                 details: bench.details.map((d) => ({ ...d })),
-                playTimestamp: f.lastModified || Date.now(),
+                playTimestamp,
                 missing: [...bench.missing],
               },
             });
@@ -205,7 +207,7 @@ export default function ImportPage() {
             maxCombo: g.maxCombo,
             accuracy: g.accuracy,
             playRank: g.playRank,
-            playTimestamp: f.lastModified || Date.now(),
+            playTimestamp,
             details: bench.details,
           });
           patchJob(id, {

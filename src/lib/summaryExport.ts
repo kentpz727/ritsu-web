@@ -13,7 +13,18 @@ export interface SummaryExportData {
   mode?: SummaryExportMode;
 }
 
-function getThemeColors() {
+interface ThemePalette {
+  bg: string;
+  panel: string;
+  card: string;
+  text: string;
+  muted: string;
+  accent: string;
+  rank: string;
+  line: string;
+}
+
+function getThemeColors(): ThemePalette {
   const s = getComputedStyle(document.documentElement);
   const pick = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
   return {
@@ -28,16 +39,14 @@ function getThemeColors() {
   };
 }
 
-const COLORS = {
-  bg: '#081625',
-  panel: '#102338',
-  card: '#13304f',
-  text: '#e6f3f4',
-  muted: '#aabed0',
-  accent: '#5df3ff',
-  rank: '#7ed8fa',
-  line: 'rgba(230, 243, 244, 0.16)',
-};
+function withAlpha(color: string, alpha: number): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (hex) {
+    const n = parseInt(hex[1], 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+  return color;
+}
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -62,6 +71,7 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
 
 function drawGameIcon(
   ctx: CanvasRenderingContext2D,
+  colors: ThemePalette,
   bmp: ImageBitmap | undefined,
   x: number,
   y: number,
@@ -77,17 +87,17 @@ function drawGameIcon(
     const dh = bmp.height * scale;
     ctx.drawImage(bmp, x + (size - dw) / 2, y + (size - dh) / 2, dw, dh);
   } else {
-    ctx.fillStyle = COLORS.panel;
+    ctx.fillStyle = colors.panel;
     ctx.fillRect(x, y, size, size);
     // Simple minimal controller mark matching the app's fallback icon.
     const cx = x + size / 2;
     const cy = y + size / 2;
     const gw = size * 0.56;
     const gh = size * 0.34;
-    ctx.fillStyle = COLORS.accent;
+    ctx.fillStyle = colors.accent;
     drawRoundedRect(ctx, cx - gw / 2, cy - gh / 2, gw, gh, gh * 0.45);
     ctx.fill();
-    ctx.fillStyle = COLORS.panel;
+    ctx.fillStyle = colors.panel;
     ctx.fillRect(cx - gw * 0.3, cy - gh * 0.08, gw * 0.22, gh * 0.16);
     ctx.fillRect(cx - gw * 0.22, cy - gh * 0.24, gw * 0.06, gh * 0.48);
     ctx.beginPath();
@@ -98,22 +108,23 @@ function drawGameIcon(
   ctx.restore();
   ctx.save();
   drawRoundedRect(ctx, x, y, size, size, radius);
-  ctx.strokeStyle = COLORS.line;
+  ctx.strokeStyle = colors.line;
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.restore();
 }
 
-function drawBackground(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function drawBackground(ctx: CanvasRenderingContext2D, colors: ThemePalette, w: number, h: number) {
   const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0, COLORS.panel);
-  grad.addColorStop(1, COLORS.bg);
+  grad.addColorStop(0, colors.panel);
+  grad.addColorStop(1, colors.bg);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 }
 
 function drawHeader(
   ctx: CanvasRenderingContext2D,
+  colors: ThemePalette,
   w: number,
   title: string,
   periodLabel: string,
@@ -121,47 +132,49 @@ function drawHeader(
 ) {
   const pad = 48;
   // Accent bar
-  ctx.fillStyle = COLORS.accent;
+  ctx.fillStyle = colors.accent;
   ctx.fillRect(0, 0, w, 6);
 
   // Brand mark
   drawRoundedRect(ctx, pad, 38, 56, 56, 14);
-  ctx.fillStyle = COLORS.card;
+  ctx.fillStyle = colors.card;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(93, 243, 255, 0.35)';
+  ctx.strokeStyle = withAlpha(colors.accent, 0.35);
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.fillStyle = COLORS.accent;
+  ctx.fillStyle = colors.accent;
   ctx.font = '700 32px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('律', pad + 28, 67);
 
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = COLORS.text;
-  ctx.font = '700 34px system-ui, sans-serif';
-  ctx.fillText(title, pad + 72, 66);
-
-  ctx.fillStyle = COLORS.muted;
-  ctx.font = '500 20px system-ui, sans-serif';
-  ctx.fillText(periodLabel, pad + 72, 95);
-
-  // Play count pill on the right
+  // Play count pill on the right (measure first so header text truncates cleanly)
   const badgeText = `${totalPlays} ${totalPlays === 1 ? 'play' : 'plays'}`;
   ctx.font = '700 20px system-ui, sans-serif';
   const tw = ctx.measureText(badgeText).width;
   const bw = tw + 32;
   const bx = w - pad - bw;
+  const maxTextW = Math.max(80, bx - (pad + 72) - 16);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = colors.text;
+  ctx.font = '700 34px system-ui, sans-serif';
+  ctx.fillText(truncateText(ctx, title, maxTextW), pad + 72, 66);
+
+  ctx.fillStyle = colors.muted;
+  ctx.font = '500 20px system-ui, sans-serif';
+  ctx.fillText(truncateText(ctx, periodLabel, maxTextW), pad + 72, 95);
+
   drawRoundedRect(ctx, bx, 46, bw, 42, 21);
-  ctx.fillStyle = COLORS.card;
+  ctx.fillStyle = colors.card;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(93, 243, 255, 0.4)';
+  ctx.strokeStyle = withAlpha(colors.accent, 0.4);
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.fillStyle = COLORS.accent;
+  ctx.fillStyle = colors.accent;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(badgeText, bx + bw / 2, 67);
@@ -169,8 +182,8 @@ function drawHeader(
   ctx.textBaseline = 'alphabetic';
 }
 
-function drawFooter(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  ctx.fillStyle = COLORS.muted;
+function drawFooter(ctx: CanvasRenderingContext2D, colors: ThemePalette, w: number, h: number) {
+  ctx.fillStyle = colors.muted;
   ctx.font = '500 16px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('Generated by Ritsu', w / 2, h - 20);
@@ -179,6 +192,7 @@ function drawFooter(ctx: CanvasRenderingContext2D, w: number, h: number) {
 
 function drawCardShell(
   ctx: CanvasRenderingContext2D,
+  colors: ThemePalette,
   x: number,
   y: number,
   w: number,
@@ -187,19 +201,19 @@ function drawCardShell(
   subtitle?: string,
 ) {
   drawRoundedRect(ctx, x, y, w, h, 22);
-  ctx.fillStyle = COLORS.panel;
+  ctx.fillStyle = colors.panel;
   ctx.fill();
-  ctx.strokeStyle = COLORS.line;
+  ctx.strokeStyle = colors.line;
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.fillStyle = COLORS.accent;
+  ctx.fillStyle = colors.accent;
   ctx.font = '700 22px system-ui, sans-serif';
   ctx.fillText(title, x + 26, y + 46);
 
   if (subtitle) {
     const titleW = ctx.measureText(title).width;
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.font = '500 17px system-ui, sans-serif';
     ctx.fillText(subtitle, x + 26 + titleW + 10, y + 46);
   }
@@ -207,6 +221,7 @@ function drawCardShell(
 
 function drawTopGames(
   ctx: CanvasRenderingContext2D,
+  colors: ThemePalette,
   data: SummaryExportData,
   icons: Map<number, ImageBitmap>,
   x: number,
@@ -217,7 +232,7 @@ function drawTopGames(
 ) {
   const games = data.topGames.slice(0, maxItems);
   if (games.length === 0) {
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.font = '400 19px system-ui, sans-serif';
     ctx.fillText('No plays in this period.', x + 26, y + 106);
     return;
@@ -230,38 +245,46 @@ function drawTopGames(
 
   games.forEach((g, i) => {
     const ry = y + 72 + i * rowGap;
+    ctx.save();
     drawRoundedRect(ctx, x + 22, ry, w - 44, rowH, 12);
-    ctx.fillStyle = COLORS.card;
+    ctx.fillStyle = colors.card;
     ctx.fill();
+    ctx.clip();
 
-    // Subtle proportional play-share bar along bottom edge
+    // Subtle proportional play-share bar clipped to rounded card corners
     const barW = Math.max(6, (w - 44) * (g.plays / maxPlays));
-    ctx.fillStyle = 'rgba(93, 243, 255, 0.25)';
+    ctx.fillStyle = withAlpha(colors.accent, 0.25);
     ctx.fillRect(x + 22, ry + rowH - 4, barW, 4);
+    ctx.restore();
 
-    ctx.fillStyle = i === 0 ? COLORS.accent : COLORS.rank;
+    ctx.fillStyle = i === 0 ? colors.accent : colors.rank;
     ctx.font = '700 20px system-ui, sans-serif';
     ctx.fillText(`#${i + 1}`, x + 36, ry + rowH / 2 + 7);
 
     const ix = x + 78;
     const iy = ry + (rowH - iconSize) / 2;
-    drawGameIcon(ctx, g.configId != null ? icons.get(g.configId) : undefined, ix, iy, iconSize, 8);
+    drawGameIcon(ctx, colors, g.configId != null ? icons.get(g.configId) : undefined, ix, iy, iconSize, 8);
+
+    const playsText = `${g.plays} ${g.plays === 1 ? 'play' : 'plays'}`;
+    ctx.font = '600 17px system-ui, sans-serif';
+    const playsW = ctx.measureText(playsText).width;
 
     const textX = ix + iconSize + 12;
-    ctx.fillStyle = COLORS.text;
+    ctx.fillStyle = colors.text;
     ctx.font = '600 19px system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, g.name, w - (textX - x) - 102), textX, ry + rowH / 2 + 7);
+    ctx.fillText(truncateText(ctx, g.name, Math.max(40, w - (textX - x) - playsW - 52)), textX, ry + rowH / 2 + 7);
 
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.font = '600 17px system-ui, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`${g.plays} ${g.plays === 1 ? 'play' : 'plays'}`, x + w - 38, ry + rowH / 2 + 7);
+    ctx.fillText(playsText, x + w - 38, ry + rowH / 2 + 7);
     ctx.textAlign = 'left';
   });
 }
 
 function drawTopScores(
   ctx: CanvasRenderingContext2D,
+  colors: ThemePalette,
   data: SummaryExportData,
   icons: Map<number, ImageBitmap>,
   x: number,
@@ -272,7 +295,7 @@ function drawTopScores(
 ) {
   const scores = data.topScores.slice(0, maxItems);
   if (scores.length === 0) {
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.font = '400 19px system-ui, sans-serif';
     ctx.fillText('No scores in this period.', x + 26, y + 106);
     return;
@@ -285,24 +308,24 @@ function drawTopScores(
   scores.forEach((s, i) => {
     const ry = y + 72 + i * rowGap;
     drawRoundedRect(ctx, x + 22, ry, w - 44, rowH, 12);
-    ctx.fillStyle = COLORS.card;
+    ctx.fillStyle = colors.card;
     ctx.fill();
 
-    ctx.fillStyle = i === 0 ? COLORS.accent : COLORS.rank;
+    ctx.fillStyle = i === 0 ? colors.accent : colors.rank;
     ctx.font = '700 20px system-ui, sans-serif';
     ctx.fillText(`#${i + 1}`, x + 36, ry + rowH / 2 + 7);
 
     const ix = x + 78;
     const iy = ry + (rowH - iconSize) / 2;
-    drawGameIcon(ctx, s.configId != null ? icons.get(s.configId) : undefined, ix, iy, iconSize, 9);
+    drawGameIcon(ctx, colors, s.configId != null ? icons.get(s.configId) : undefined, ix, iy, iconSize, 9);
 
     const textX = ix + iconSize + 12;
     const textW = w - (textX - x) - 36;
-    ctx.fillStyle = COLORS.text;
+    ctx.fillStyle = colors.text;
     ctx.font = '600 18px system-ui, sans-serif';
     ctx.fillText(truncateText(ctx, s.title, textW), textX, ry + 28);
 
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.font = '400 16px system-ui, sans-serif';
     ctx.fillText(truncateText(ctx, s.subtitle, textW), textX, ry + 52);
   });
@@ -310,6 +333,7 @@ function drawTopScores(
 
 function drawTopCharts(
   ctx: CanvasRenderingContext2D,
+  colors: ThemePalette,
   data: SummaryExportData,
   icons: Map<number, ImageBitmap>,
   x: number,
@@ -320,7 +344,7 @@ function drawTopCharts(
 ) {
   const charts = data.topCharts.slice(0, maxItems);
   if (charts.length === 0) {
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.font = '400 19px system-ui, sans-serif';
     ctx.fillText('No charts in this period.', x + 26, y + 106);
     return;
@@ -333,24 +357,24 @@ function drawTopCharts(
   charts.forEach((c, i) => {
     const ry = y + 72 + i * rowGap;
     drawRoundedRect(ctx, x + 22, ry, w - 44, rowH, 12);
-    ctx.fillStyle = COLORS.card;
+    ctx.fillStyle = colors.card;
     ctx.fill();
 
-    ctx.fillStyle = i === 0 ? COLORS.accent : COLORS.rank;
+    ctx.fillStyle = i === 0 ? colors.accent : colors.rank;
     ctx.font = '700 20px system-ui, sans-serif';
     ctx.fillText(`#${i + 1}`, x + 36, ry + rowH / 2 + 7);
 
     const ix = x + 78;
     const iy = ry + (rowH - iconSize) / 2;
-    drawGameIcon(ctx, c.configId != null ? icons.get(c.configId) : undefined, ix, iy, iconSize, 9);
+    drawGameIcon(ctx, colors, c.configId != null ? icons.get(c.configId) : undefined, ix, iy, iconSize, 9);
 
     const textX = ix + iconSize + 12;
     const textW = w - (textX - x) - 36;
-    ctx.fillStyle = COLORS.text;
+    ctx.fillStyle = colors.text;
     ctx.font = '600 18px system-ui, sans-serif';
     ctx.fillText(truncateText(ctx, c.label, textW), textX, ry + 28);
 
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.font = '400 16px system-ui, sans-serif';
     ctx.fillText(truncateText(ctx, c.subtitle, textW), textX, ry + 52);
   });
@@ -358,6 +382,7 @@ function drawTopCharts(
 
 function drawActivity(
   ctx: CanvasRenderingContext2D,
+  colors: ThemePalette,
   data: SummaryExportData,
   x: number,
   y: number,
@@ -380,9 +405,9 @@ function drawActivity(
     vals = nextV;
     lbls = nextL;
   }
-  const chartX = x + 46;
+  const chartX = x + 54;
   const chartY = y + 86;
-  const chartW = w - 78;
+  const chartW = w - 86;
   const chartH = h - 144;
   const rawMax = Math.max(...vals, 0);
   const step = rawMax <= 4 ? 1 : Math.ceil(rawMax / 4);
@@ -392,18 +417,18 @@ function drawActivity(
   ctx.textAlign = 'right';
   for (let t = 0; t <= maxVal; t += step) {
     const ty = chartY + chartH - (t / maxVal) * (chartH - 16);
-    ctx.strokeStyle = t === 0 ? COLORS.muted : COLORS.line;
+    ctx.strokeStyle = t === 0 ? colors.muted : colors.line;
     ctx.lineWidth = t === 0 ? 2 : 1;
     ctx.beginPath();
     ctx.moveTo(chartX, ty);
     ctx.lineTo(chartX + chartW, ty);
     ctx.stroke();
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.fillText(String(t), chartX - 8, ty + 4);
   }
   ctx.textAlign = 'left';
 
-  ctx.strokeStyle = COLORS.muted;
+  ctx.strokeStyle = colors.muted;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(chartX, chartY);
@@ -411,7 +436,7 @@ function drawActivity(
   ctx.stroke();
 
   if (vals.length === 0) {
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = colors.muted;
     ctx.font = '400 19px system-ui, sans-serif';
     ctx.fillText('No activity in this period.', chartX + 12, chartY + chartH / 2);
     return;
@@ -419,23 +444,26 @@ function drawActivity(
 
   const slotW = chartW / vals.length;
   const barW = Math.max(10, Math.min(42, slotW * 0.62));
+  const labelStride = vals.length <= 12 ? 1 : Math.max(3, Math.ceil(vals.length / 6));
   vals.forEach((v, i) => {
     const bh = v > 0 ? Math.max(6, (v / maxVal) * (chartH - 28)) : 0;
     const bx = chartX + i * slotW + (slotW - barW) / 2;
     const by = chartY + chartH - bh;
     if (bh > 0) {
       drawRoundedRect(ctx, bx, by, barW, bh, 4);
-      ctx.fillStyle = COLORS.accent;
+      ctx.fillStyle = colors.accent;
       ctx.fill();
       if (vals.length <= 12) {
-        ctx.fillStyle = COLORS.text;
+        ctx.fillStyle = colors.text;
         ctx.font = '600 13px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(String(v), bx + barW / 2, by - 6);
       }
     }
-    if (vals.length <= 12 || i === 0 || i === vals.length - 1 || i % 3 === 0) {
-      ctx.fillStyle = COLORS.muted;
+    const isLast = i === vals.length - 1;
+    const tooCloseToLast = vals.length > 12 && !isLast && vals.length - 1 - i < Math.ceil(labelStride / 2);
+    if (i === 0 || isLast || (i % labelStride === 0 && !tooCloseToLast)) {
+      ctx.fillStyle = colors.muted;
       ctx.font = '500 13px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(lbls[i] ?? '', bx + barW / 2, chartY + chartH + 22);
@@ -457,10 +485,10 @@ export async function renderSummaryPng(data: SummaryExportData): Promise<Blob> {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
-  Object.assign(COLORS, getThemeColors());
+  const colors = getThemeColors();
 
   const icons = new Map<number, ImageBitmap>();
-  if (data.gameIcons && typeof createImageBitmap === 'function') {
+  if (mode !== 'activity' && data.gameIcons && typeof createImageBitmap === 'function') {
     const needed = new Set<number>();
     for (const g of data.topGames) if (g.configId != null) needed.add(g.configId);
     for (const s of data.topScores) if (s.configId != null) needed.add(s.configId);
@@ -479,30 +507,30 @@ export async function renderSummaryPng(data: SummaryExportData): Promise<Blob> {
   }
 
   try {
-    drawBackground(ctx, w, h);
+    drawBackground(ctx, colors, w, h);
 
     const pad = 48;
     const gap = 24;
 
     if (mode === 'combined') {
-      drawHeader(ctx, w, 'Ritsu Summary', data.periodLabel, data.totalPlays);
+      drawHeader(ctx, colors, w, 'Ritsu Summary', data.periodLabel, data.totalPlays);
       const cardW = (w - pad * 2 - gap) / 2;
       const cardH = 420;
       const topY = 132;
       const botY = topY + cardH + gap;
       const rightX = pad + cardW + gap;
 
-      drawCardShell(ctx, pad, topY, cardW, cardH, 'Top Games');
-      drawTopGames(ctx, data, icons, pad, topY, cardW, cardH, 5);
+      drawCardShell(ctx, colors, pad, topY, cardW, cardH, 'Top Games');
+      drawTopGames(ctx, colors, data, icons, pad, topY, cardW, cardH, 5);
 
-      drawCardShell(ctx, rightX, topY, cardW, cardH, 'Top Scores', data.scoreSortLabel);
-      drawTopScores(ctx, data, icons, rightX, topY, cardW, cardH, 4);
+      drawCardShell(ctx, colors, rightX, topY, cardW, cardH, 'Top Scores', data.scoreSortLabel);
+      drawTopScores(ctx, colors, data, icons, rightX, topY, cardW, cardH, 4);
 
-      drawCardShell(ctx, pad, botY, cardW, cardH, 'Top Charts');
-      drawTopCharts(ctx, data, icons, pad, botY, cardW, cardH, 4);
+      drawCardShell(ctx, colors, pad, botY, cardW, cardH, 'Top Charts');
+      drawTopCharts(ctx, colors, data, icons, pad, botY, cardW, cardH, 4);
 
-      drawCardShell(ctx, rightX, botY, cardW, cardH, 'Activity');
-      drawActivity(ctx, data, rightX, botY, cardW, cardH, 14);
+      drawCardShell(ctx, colors, rightX, botY, cardW, cardH, 'Activity');
+      drawActivity(ctx, colors, data, rightX, botY, cardW, cardH, 14);
     } else {
       const titles: Record<Exclude<SummaryExportMode, 'combined'>, [string, string?]> = {
         topGames: ['Top Games', undefined],
@@ -511,18 +539,18 @@ export async function renderSummaryPng(data: SummaryExportData): Promise<Blob> {
         activity: ['Activity Graph', undefined],
       };
       const [cardTitle, cardSub] = titles[mode];
-      drawHeader(ctx, w, cardTitle, data.periodLabel, data.totalPlays);
+      drawHeader(ctx, colors, w, cardTitle, data.periodLabel, data.totalPlays);
       const cw = w - pad * 2;
       const ch = h - 184;
       const cy = 132;
-      drawCardShell(ctx, pad, cy, cw, ch, cardTitle, cardSub);
-      if (mode === 'topGames') drawTopGames(ctx, data, icons, pad, cy, cw, ch, 7);
-      else if (mode === 'topScores') drawTopScores(ctx, data, icons, pad, cy, cw, ch, 6);
-      else if (mode === 'topCharts') drawTopCharts(ctx, data, icons, pad, cy, cw, ch, 6);
-      else drawActivity(ctx, data, pad, cy, cw, ch, 24);
+      drawCardShell(ctx, colors, pad, cy, cw, ch, cardTitle, cardSub);
+      if (mode === 'topGames') drawTopGames(ctx, colors, data, icons, pad, cy, cw, ch, 7);
+      else if (mode === 'topScores') drawTopScores(ctx, colors, data, icons, pad, cy, cw, ch, 6);
+      else if (mode === 'topCharts') drawTopCharts(ctx, colors, data, icons, pad, cy, cw, ch, 6);
+      else drawActivity(ctx, colors, data, pad, cy, cw, ch, 24);
     }
 
-    drawFooter(ctx, w, h);
+    drawFooter(ctx, colors, w, h);
   } finally {
     for (const bmp of icons.values()) bmp.close();
   }

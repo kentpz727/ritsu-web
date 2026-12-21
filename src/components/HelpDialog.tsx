@@ -119,8 +119,8 @@ function topicForPath(pathname: string): HelpTopic {
       intro: 'Review accuracy and score progression over time for a specific chart.',
       items: [
         {
-          heading: 'Local Chart Rankings',
-          body: 'Sort local plays by Score, Accuracy, or Combo, or switch between other recorded difficulties for the same song.',
+          heading: 'Chart Rankings',
+          body: 'Sort local plays by Score, Accuracy, or Combo, click any row to open its score popup, or switch between other recorded difficulties for the same song.',
         },
       ],
     };
@@ -131,8 +131,8 @@ function topicForPath(pathname: string): HelpTopic {
       intro: 'Customize appearance, set a custom tab icon, or access developer tools.',
       items: [
         {
-          heading: 'Theme & Accent',
-          body: 'Switch between Dark, Light, and System themes, or choose an accent preset/custom color.',
+          heading: 'Theme & Colors',
+          body: 'Switch between Dark, Light, and System modes, choose Default Ritsu, curated Presets, or Custom dark/light seed colors, and toggle surface tint.',
         },
         {
           heading: 'Import & Export',
@@ -148,7 +148,7 @@ function topicForPath(pathname: string): HelpTopic {
   if (pathname.startsWith('/debug')) {
     return {
       title: 'Debug Tools Help',
-      intro: 'Developer utilities for inspecting IndexedDB tables, seeding dummy scores, and benchmarking OCR.',
+      intro: 'Developer utilities for inspecting IndexedDB tables, repairing score rows, and benchmarking OCR.',
       items: [
         {
           heading: 'Local Only',
@@ -163,7 +163,7 @@ function topicForPath(pathname: string): HelpTopic {
     items: [
       {
         heading: 'Search, Sort & Filter',
-        body: 'Filter by game chip, search by song or game name, and sort by Played, Imported, Score, or Accuracy in either direction.',
+        body: 'Search by song or game name, then open Filter & Sort to pick sort order, direction, games, difficulty, rank, or minimum accuracy.',
       },
       {
         heading: 'Master-Detail Layout',

@@ -540,8 +540,8 @@ export default function ImportPage() {
                       position: 'absolute',
                       top: -10,
                       right: -10,
-                      background: '#081625',
-                      border: '1px solid #E6F3F4',
+                      background: 'var(--bg)',
+                      border: '1px solid var(--line)',
                     }}
                   >
                     ×
@@ -599,7 +599,7 @@ export default function ImportPage() {
                       className="more-link"
                       title={`Click to edit ${r.label}`}
                       onClick={() => openFieldEditor(j, i)}
-                      style={{ padding: '3px 8px', opacity: r.ok ? 1 : 0.8, borderColor: r.ok ? undefined : '#ff9d9d' }}
+                      style={{ padding: '3px 8px', opacity: r.ok ? 1 : 0.8, borderColor: r.ok ? undefined : 'var(--danger)' }}
                     >
                       {r.label}: {r.guessedFrom ? `≈${r.value}` : r.value} {r.ok ? '✓' : '✗'}
                       {r.auto ? ' (auto)' : ''}

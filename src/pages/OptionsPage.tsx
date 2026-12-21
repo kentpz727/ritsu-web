@@ -291,7 +291,7 @@ export default function OptionsPage() {
           {(() => {
             const mode = resolveThemeMode(settings.theme);
             const pv = resolveThemeVars(settings, mode);
-            const ratio = contrastRatio(pv['--accent'], mode === 'light' ? pv['--panel'] : pv['--bg']);
+            const ratio = contrastRatio(pv['--accent'], pv['--card']);
             return (
               <div style={{ marginBottom: 12 }}>
                 <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
@@ -480,7 +480,7 @@ export default function OptionsPage() {
 
         <SummaryCard title="Developer Tools" icon="bug_report">
           <p className="muted" style={{ marginTop: 0 }}>
-            Inspect local IndexedDB tables, seed test entries, or benchmark OCR engines.
+            Inspect local IndexedDB tables, repair score rows, or benchmark OCR engines.
           </p>
           <Link className="btn" to="/debug">
             <MaterialIcon name="bug_report" />

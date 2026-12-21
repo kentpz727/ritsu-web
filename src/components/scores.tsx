@@ -54,7 +54,7 @@ export function ScoreListItem({
   ].filter(Boolean);
   return (
     <button className={`score-card${selected ? ' selected' : ''}`} aria-pressed={selected} onClick={onSelect}>
-      <GameIcon configId={item.score.configId} label={s.songTitle} />
+      <GameIcon configId={item.score.configId} label={item.gameName} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'nowrap' }}>
           {showRank && s.playRank && <span className="rank-pill">{s.playRank}</span>}
@@ -67,8 +67,8 @@ export function ScoreListItem({
         </div>
         {achievements.length > 0 && (
           <div className="row" style={{ gap: 5, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
-            {achievements.map((a) => (
-              <span key={a} className="ach-pill" style={{ flex: 'none' }}>{a}</span>
+            {achievements.map((a, i) => (
+              <span key={`${a}-${i}`} className="ach-pill" style={{ flex: 'none' }}>{a}</span>
             ))}
           </div>
         )}

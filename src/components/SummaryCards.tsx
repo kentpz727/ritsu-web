@@ -93,7 +93,7 @@ export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limi
       }
     >
       {shown.map((g, i) => (
-        <Link className="board-row board-row-link" key={g.name} to={`/game/${g.configId}`}>
+        <Link className="board-row board-row-link" key={`${g.configId}-${g.name}`} to={`/game/${g.configId}`}>
           <strong style={{ minWidth: 24, textAlign: 'right' }}>#{i + 1}</strong>
           <GameIcon configId={g.configId} label={g.name} size={44} />
           <span style={{ flex: 1, minWidth: 0 }}>
@@ -204,7 +204,7 @@ export function TopScoresCard({
   const shown = expanded ? filteredScores : filteredScores.slice(0, limit);
   const remaining = Math.max(0, filteredScores.length - limit);
 
-  const selectStyle = { height: 30, fontSize: 12, padding: '2px 8px', width: 'auto', maxWidth: 140 };
+  const selectStyle = { minHeight: 30, height: 30, fontSize: 12, padding: '2px 8px', width: 'auto', maxWidth: 140 };
   const headerAction = (onSortChange || gameOptions.length > 1) ? (
     <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
       {onSortChange && (

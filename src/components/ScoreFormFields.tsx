@@ -1,7 +1,7 @@
 import type { GameConfigData } from '../lib/config/types.ts';
 import type { ScoreFormController } from './useScoreForm.ts';
 
-const errStyle = { color: '#ff9d9d', fontSize: 11 } as const;
+const errStyle = { color: 'var(--danger)', fontSize: 11 } as const;
 
 /**
  * Fields shared by manual entry and score editing — one markup/validation

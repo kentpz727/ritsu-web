@@ -272,8 +272,8 @@ export function ScoreDetail({
                   <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                     <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 13, fontWeight: isCurrent ? 700 : 500 }}>{meta}</span>
-                      {rowAchs.map((a) => (
-                        <span key={a} className="ach-pill">{a}</span>
+                      {rowAchs.map((a, ai) => (
+                        <span key={`${a}-${ai}`} className="ach-pill">{a}</span>
                       ))}
                     </div>
                     <div className="muted" style={{ fontSize: 11 }}>{formatFull(es.playTimestamp)}</div>

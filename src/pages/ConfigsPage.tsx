@@ -348,7 +348,7 @@ export default function ConfigsPage() {
             <div className="row">
               <button
                 className="btn"
-                style={{ color: '#ff9d9d' }}
+                style={{ color: 'var(--danger)' }}
                 disabled={deleteCount == null || !canConfirmDelete(deleteInput, deleteTarget.gameName)}
                 onClick={confirmDelete}
               >
@@ -405,7 +405,7 @@ export default function ConfigsPage() {
             <p className="muted" style={{ margin: '0 0 12px', fontSize: 12 }}>
               Disable this if the game doesn’t show accuracy percentage. Ritsu will calculate it from judge counts instead.
             </p>
-            {addErr && <p style={{ color: '#ff9d9d', fontSize: 12 }}>{addErr}</p>}
+            {addErr && <p style={{ color: 'var(--danger)', fontSize: 12 }}>{addErr}</p>}
             <div className="row" style={{ marginTop: 12 }}>
               <button className="btn primary" onClick={submitAdd}>Create</button>
               <button className="btn" onClick={() => setShowAdd(false)}>Cancel</button>
@@ -631,7 +631,7 @@ export default function ConfigsPage() {
                 aria-label="Config JSON"
               />
             </details>
-            {editErr && <p style={{ color: '#ff9d9d', fontSize: 12 }}>{editErr}</p>}
+            {editErr && <p style={{ color: 'var(--danger)', fontSize: 12 }}>{editErr}</p>}
             <div className="row">
               <button className="btn primary" onClick={() => void submitEdit()}>
                 <MaterialIcon name="save" size={16} />

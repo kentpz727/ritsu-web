@@ -82,10 +82,10 @@ export const DEFAULT_LIGHT_VARS: ThemeVars = {
   '--card-soft': 'rgba(217, 230, 244, 0.78)',
   '--text': '#0b1c2c',
   '--muted': '#455e76',
-  '--faint': '#5c748b',
-  '--accent': '#088395',
+  '--faint': '#4b6178',
+  '--accent': '#066d7d',
   '--accent-fg': '#ffffff',
-  '--rank': '#0d6ebd',
+  '--rank': '#0a5fa3',
   '--line': 'rgba(11, 28, 44, 0.16)',
 };
 
@@ -191,18 +191,19 @@ export function buildThemeVars(seedHex: string, mode: 'dark' | 'light', surfaceS
     const bgHex = hslToHex(h, tinted ? Math.min(s * 0.52, 0.42) : 0.05, 0.085);
     const panelHex = hslToHex(h, tinted ? Math.min(s * 0.48, 0.38) : 0.05, 0.135);
     const cardRgb = hslToRgb(h, tinted ? Math.min(s * 0.5, 0.42) : 0.06, 0.195);
+    const cardHex = rgbToHex(...cardRgb);
     const textRgb = hslToRgb(h, tinted ? 0.25 : 0.05, 0.94);
-    const accent = ensureContrast(safeSeed, bgHex, 'dark', 4.5);
+    const accent = ensureContrast(safeSeed, cardHex, 'dark', 4.5);
     const rankSeed = hslToHex((h + 20) % 360, Math.min(s * 0.85, 0.82), 0.74);
-    const rank = ensureContrast(rankSeed, panelHex, 'dark', 4.5);
+    const rank = ensureContrast(rankSeed, cardHex, 'dark', 4.5);
     return {
       '--bg': bgHex,
       '--panel': panelHex,
-      '--card': rgbToHex(...cardRgb),
+      '--card': cardHex,
       '--card-soft': `rgba(${cardRgb[0]}, ${cardRgb[1]}, ${cardRgb[2]}, 0.72)`,
       '--text': rgbToHex(...textRgb),
       '--muted': hslToHex(h, tinted ? 0.22 : 0.06, 0.72),
-      '--faint': hslToHex(h, tinted ? 0.2 : 0.05, 0.62),
+      '--faint': ensureContrast(hslToHex(h, tinted ? 0.2 : 0.05, 0.62), cardHex, 'dark', 4.5),
       '--accent': accent,
       '--accent-fg': pickReadableFg(accent),
       '--rank': rank,
@@ -213,18 +214,19 @@ export function buildThemeVars(seedHex: string, mode: 'dark' | 'light', surfaceS
   const bgHex = hslToHex(h, tinted ? Math.min(s * 0.36, 0.35) : 0.05, 0.955);
   const panelHex = '#ffffff';
   const cardRgb = hslToRgb(h, tinted ? Math.min(s * 0.42, 0.38) : 0.06, 0.895);
+  const cardHex = rgbToHex(...cardRgb);
   const textRgb = hslToRgb(h, tinted ? 0.35 : 0.08, 0.12);
-  const accent = ensureContrast(safeSeed, panelHex, 'light', 4.5);
+  const accent = ensureContrast(safeSeed, cardHex, 'light', 4.5);
   const rankSeed = hslToHex((h + 22) % 360, Math.min(s * 0.82, 0.78), 0.42);
-  const rank = ensureContrast(rankSeed, panelHex, 'light', 4.5);
+  const rank = ensureContrast(rankSeed, cardHex, 'light', 4.5);
   return {
     '--bg': bgHex,
     '--panel': panelHex,
-    '--card': rgbToHex(...cardRgb),
+    '--card': cardHex,
     '--card-soft': `rgba(${cardRgb[0]}, ${cardRgb[1]}, ${cardRgb[2]}, 0.78)`,
     '--text': rgbToHex(...textRgb),
-    '--muted': hslToHex(h, tinted ? 0.24 : 0.07, 0.36),
-    '--faint': hslToHex(h, tinted ? 0.2 : 0.06, 0.46),
+    '--muted': hslToHex(h, tinted ? 0.24 : 0.07, 0.34),
+    '--faint': ensureContrast(hslToHex(h, tinted ? 0.2 : 0.06, 0.38), cardHex, 'light', 4.5),
     '--accent': accent,
     '--accent-fg': pickReadableFg(accent),
     '--rank': rank,

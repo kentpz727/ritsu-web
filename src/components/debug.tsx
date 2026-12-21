@@ -75,14 +75,14 @@ export function OcrBench() {
       <div className="row" style={{ marginBottom: 12 }}>
         <button
           className="more-link"
-          style={engine === 'tesseract' ? { borderColor: '#5df3ff', color: '#5df3ff' } : undefined}
+          style={engine === 'tesseract' ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
           onClick={() => setEngine('tesseract')}
         >
           Tesseract
         </button>
         <button
           className="more-link"
-          style={engine === 'paddle' ? { borderColor: '#5df3ff', color: '#5df3ff' } : undefined}
+          style={engine === 'paddle' ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
           onClick={() => setEngine('paddle')}
         >
           PaddleOCR (pilot)
@@ -96,7 +96,7 @@ export function OcrBench() {
         )}
       </div>
         {imgUrl && <img src={imgUrl} alt="bench input" style={{ maxWidth: '100%', borderRadius: 8, marginBottom: 12 }} />}
-        {status && <p className="muted">{status}</p>}
+        {status && <p className="muted" role="status">{status}</p>}
       {result && (
         <table className="data">
           <thead>
@@ -156,7 +156,7 @@ export function DbViewer() {
           <button
             key={t}
             className="more-link"
-            style={tab === t ? { borderColor: '#5df3ff', color: '#5df3ff' } : undefined}
+            style={tab === t ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
             onClick={() => setTab(t)}
           >
             {t}
@@ -206,8 +206,9 @@ export function DbViewer() {
           </>
         )}
       </div>
-      {msg && <p className="muted">{msg}</p>}
+      {msg && <p className="muted" role="status">{msg}</p>}
       {tab === 'configs' && (
+        <div className="table-scroll">
         <table className="data">
           <thead><tr><th>ID</th><th>Game</th><th>Ver</th><th>Status</th><th>Config JSON</th><th /></tr></thead>
           <tbody>
@@ -237,9 +238,11 @@ export function DbViewer() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
       {tab === 'scores' && (
         <>
+          <div className="table-scroll">
           <table className="data">
             <thead><tr><th>ID</th><th>Game</th><th>Song</th><th>Diff</th><th>Score</th><th>Acc</th><th>Rank</th><th>Played</th><th /></tr></thead>
             <tbody>
@@ -258,11 +261,13 @@ export function DbViewer() {
               ))}
             </tbody>
           </table>
+          </div>
           {(counts?.scores ?? 0) > 100 && <p className="muted">Showing first 100 of {counts?.scores}.</p>}
         </>
       )}
       {tab === 'details' && (
         <>
+          <div className="table-scroll">
           <table className="data">
             <thead><tr><th>ID</th><th>Score</th><th>Key</th><th>Value</th><th>Category</th><th /></tr></thead>
             <tbody>
@@ -278,6 +283,7 @@ export function DbViewer() {
               ))}
             </tbody>
           </table>
+          </div>
           {(counts?.details ?? 0) > 200 && <p className="muted">Showing first 200 of {counts?.details}.</p>}
         </>
       )}

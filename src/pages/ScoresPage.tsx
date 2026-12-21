@@ -179,13 +179,26 @@ export default function ScoresPage() {
           {all && filtered.length === 0 && (
             <OopsieState
               compact
-              message={all.length > 0 ? 'No matching scores.' : 'No scores yet.'}
+              message={
+                all.length > 0
+                  ? 'No matching scores.'
+                  : configMap && configMap.size === 0
+                    ? 'No game configs yet. Set up a game first to start logging scores.'
+                    : 'No scores yet.'
+              }
               actions={
                 all.length === 0 ? (
-                  <Link className="btn primary" to="/import">
-                    <MaterialIcon name="photo_library" size={16} />
-                    <span>Import screenshots</span>
-                  </Link>
+                  configMap && configMap.size === 0 ? (
+                    <Link className="btn primary" to="/configs">
+                      <MaterialIcon name="games" size={16} />
+                      <span>Configure games</span>
+                    </Link>
+                  ) : (
+                    <Link className="btn primary" to="/import">
+                      <MaterialIcon name="photo_library" size={16} />
+                      <span>Import screenshots</span>
+                    </Link>
+                  )
                 ) : (
                   <button
                     className="btn"

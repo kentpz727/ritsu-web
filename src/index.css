@@ -263,10 +263,6 @@ table.data th, table.data td { text-align: left; padding: 6px 8px; border-bottom
 dialog.ritsu { background: var(--bg); color: var(--text); border: 1px solid var(--card); border-radius: 8px; padding: 20px; max-width: 560px; width: calc(100vw - 48px); }
 dialog.ritsu::backdrop { background: rgba(0,0,0,.52); }
 
-.bar-chart { display: flex; align-items: flex-end; gap: 14px; height: 140px; padding: 8px 4px 0; border-left: 1px solid var(--muted); border-bottom: 1px solid var(--muted); overflow-x: auto; }
-.bar-chart > div { flex: none; }
-.bar-chart .bar { width: 42px; background: var(--accent); border-radius: 3px 3px 0 0; }
-.bar-chart .bar-x { font-size: 7px; text-align: center; margin-top: 4px; }
 .line-chart { width: 100%; height: 160px; background: var(--panel); border-radius: 8px; }
 .progress { height: 2px; background: var(--text); margin-top: 6px; }
 .engine-options { min-width: 0; margin: 16px 0 0; border: 1px solid var(--line); border-radius: var(--radius); }

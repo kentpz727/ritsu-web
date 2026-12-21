@@ -243,7 +243,7 @@ export default function DataPage() {
   }, [period]);
 
   const charts = useMemo(() => {
-    const m = new Map<string, { plays: number; game: string; label: string; to: string }>();
+    const m = new Map<string, { plays: number; game: string; configId: number; label: string; to: string }>();
     for (const f of period.list) {
       const k = JSON.stringify([f.score.configId, f.score.songTitle, f.score.difficultyName, f.score.difficultyVal]);
       const dn = f.score.difficultyName.trim();
@@ -251,6 +251,7 @@ export default function DataPage() {
       const e = m.get(k) ?? {
         plays: 0,
         game: f.gameName,
+        configId: f.score.configId,
         label: diff ? `${f.score.songTitle} [${diff}]` : f.score.songTitle,
         to: chartPath(f.score),
       };
@@ -429,13 +430,13 @@ export default function DataPage() {
       <div className="split split-even">
         <section>
           <TopGamesCard games={games} />
+          <TopChartsCard charts={charts} />
           <TopScoresCard
             scores={topScores}
             configMap={configMap}
             sortMode={scoreSort}
             onSortChange={setScoreSort}
           />
-          <TopChartsCard charts={charts} />
         </section>
         <div className="divider" />
         <section>

@@ -225,18 +225,127 @@ export function ScoreDetail({
 }
 
 export function BarChart({ values, labels, caption = 'Weeks' }: { values: number[]; labels: string[]; caption?: string }) {
-  const max = Math.max(...values, 1);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const rawMax = Math.max(...values, 0);
+  const step = rawMax <= 4 ? 1 : Math.ceil(rawMax / 4);
+  const yMax = Math.max(step, Math.ceil(rawMax / step) * step);
+  const yTicks: number[] = [];
+  for (let v = 0; v <= yMax; v += step) yTicks.push(v);
+
+  const W = 560;
+  const H = 190;
+  const padL = 34;
+  const padR = 12;
+  const padT = 12;
+  const padB = 28;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+  const n = Math.max(values.length, 1);
+  const slotW = innerW / n;
+  const barW = Math.max(3, Math.min(38, slotW * 0.68));
+  const maxXLabels = 12;
+  const xStep = n <= maxXLabels ? 1 : Math.ceil(n / maxXLabels);
+
+  const yPos = (v: number) => padT + innerH - (v / yMax) * innerH;
+  const activeIdx = selectedIdx != null && selectedIdx < values.length ? selectedIdx : null;
+
   return (
     <div>
-      <div className="bar-chart">
-        {values.map((v, i) => (
-          <div key={i}>
-            <div className="bar" style={{ height: `${(v / max) * 110}px` }} />
-            <div className="bar-x">{labels[i]}</div>
-          </div>
-        ))}
-      </div>
-      <div className="muted" style={{ textAlign: 'center' }}>{caption}</div>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`Activity bar chart (${caption})`}
+        style={{ width: '100%', height: 'auto', display: 'block', background: 'var(--panel)', borderRadius: 8 }}
+      >
+        {yTicks.map((t) => {
+          const y = yPos(t);
+          return (
+            <g key={t}>
+              <line
+                x1={padL}
+                x2={W - padR}
+                y1={y}
+                y2={y}
+                stroke={t === 0 ? 'var(--muted)' : 'var(--line)'}
+                strokeDasharray={t === 0 ? undefined : '3 3'}
+                strokeWidth={1}
+              />
+              <text
+                x={padL - 6}
+                y={y + 4}
+                textAnchor="end"
+                fontSize={10}
+                fill="var(--muted)"
+              >
+                {t}
+              </text>
+            </g>
+          );
+        })}
+        {values.map((v, i) => {
+          const cx = padL + i * slotW + slotW / 2;
+          const x = cx - barW / 2;
+          const h = v > 0 ? Math.max(2, (v / yMax) * innerH) : 0;
+          const y = padT + innerH - h;
+          const isSelected = activeIdx === i;
+          const showLabel = i % xStep === 0 || i === values.length - 1;
+          return (
+            <g
+              key={i}
+              style={{ cursor: 'pointer' }}
+              onClick={() => setSelectedIdx(isSelected ? null : i)}
+            >
+              <rect
+                x={padL + i * slotW}
+                y={padT}
+                width={slotW}
+                height={innerH}
+                fill="transparent"
+              />
+              {v > 0 && (
+                <rect
+                  x={x}
+                  y={y}
+                  width={barW}
+                  height={h}
+                  rx={Math.min(4, barW / 2)}
+                  fill="var(--accent)"
+                  opacity={activeIdx == null || isSelected ? 1 : 0.45}
+                  stroke={isSelected ? 'var(--text)' : undefined}
+                  strokeWidth={isSelected ? 1.5 : 0}
+                />
+              )}
+              <title>{`${labels[i]}: ${v} ${v === 1 ? 'play' : 'plays'}`}</title>
+              {showLabel && (
+                <text
+                  x={cx}
+                  y={H - 9}
+                  textAnchor="middle"
+                  fontSize={10}
+                  fill={isSelected ? 'var(--text)' : 'var(--muted)'}
+                >
+                  {labels[i]}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      {activeIdx != null && (
+        <div className="row" style={{ marginTop: 6, gap: 8, fontSize: 12 }}>
+          <strong>{labels[activeIdx]}</strong>
+          <span>{values[activeIdx]} {values[activeIdx] === 1 ? 'play' : 'plays'}</span>
+          <button
+            className="more-link"
+            aria-label="Deselect bar"
+            style={{ padding: '1px 6px', marginLeft: 'auto' }}
+            onClick={() => setSelectedIdx(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      <div className="muted" style={{ textAlign: 'center', marginTop: 6, fontSize: 12 }}>{caption}</div>
     </div>
   );
 }

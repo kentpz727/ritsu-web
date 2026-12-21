@@ -85,10 +85,13 @@ export function TopGamesCard({ games, limit = 5 }: { games: TopGameEntry[]; limi
     >
       {shown.map((g, i) => (
         <Link className="board-row board-row-link" key={g.name} to={`/game/${g.configId}`}>
-          <GameIcon configId={g.configId} label={g.name} size={52} />
-          <span>
-            <div className="mini">{i + 1}. {g.name}</div>
-            <div className="mini-sub">{g.plays} {g.plays === 1 ? 'play' : 'plays'}</div>
+          <strong style={{ minWidth: 24, textAlign: 'right' }}>#{i + 1}</strong>
+          <GameIcon configId={g.configId} label={g.name} size={44} />
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <div className="mini">{g.name}</div>
+          </span>
+          <span className="mini-sub" style={{ whiteSpace: 'nowrap' }}>
+            {g.plays} {g.plays === 1 ? 'play' : 'plays'}
           </span>
         </Link>
       ))}
@@ -102,6 +105,7 @@ export interface TopChartEntry {
   label: string;
   plays: number;
   game: string;
+  configId?: number;
   to: string;
 }
 
@@ -133,8 +137,9 @@ export function TopChartsCard({
     >
       {shown.map((c, i) => (
         <Link className="board-row board-row-link" key={c.key} to={c.to}>
-          <strong>#{i + 1}</strong>
-          <span>
+          <strong style={{ minWidth: 24, textAlign: 'right' }}>#{i + 1}</strong>
+          {c.configId != null && <GameIcon configId={c.configId} label={c.game} size={40} />}
+          <span style={{ flex: 1, minWidth: 0 }}>
             <div className="mini">{c.label}</div>
             <div className="mini-sub">
               {c.plays} {c.plays === 1 ? 'play' : 'plays'} · {c.game}
@@ -161,23 +166,41 @@ export function TopScoresCard({
   onSortChange?: (mode: 'ACCURACY' | 'COMBO') => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? scores : scores.slice(0, limit);
+  const [achFilter, setAchFilter] = useState<string>('ALL');
+
+  const getAchievements = (f: FullScore): string[] => {
+    const cfg = configMap?.get(f.score.configId);
+    const miscFields = (cfg?.misc ?? []).filter((m) => m.type === 'boolean');
+    if (miscFields.length === 0) return [];
+    const byKey = new Map(miscFields.map((m) => [m.key, m.shortLabel || m.label]));
+    return f.details
+      .filter((d) => byKey.has(d.key) && d.value.trim().toLowerCase() === 'true')
+      .map((d) => byKey.get(d.key)!);
+  };
+
+  const achOptions = [...new Set(scores.flatMap((f) => getAchievements(f)))];
+  const activeAch = achFilter !== 'ALL' && achOptions.includes(achFilter) ? achFilter : 'ALL';
+  const filteredScores = activeAch === 'ALL'
+    ? scores
+    : scores.filter((f) => getAchievements(f).includes(activeAch));
+  const shown = expanded ? filteredScores : filteredScores.slice(0, limit);
+
   return (
     <SummaryCard
       title="Top scores"
       icon="emoji_events"
       subtitle={sortMode === 'COMBO' ? 'by combo' : 'by accuracy'}
       action={
-        scores.length > limit ? (
+        filteredScores.length > limit ? (
           <button className="more-link" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? 'Show less' : `See all (${scores.length})`}
+            {expanded ? 'Show less' : `See all (${filteredScores.length})`}
           </button>
         ) : undefined
       }
     >
-      {onSortChange && (
-        <div className="row" style={{ marginBottom: 8 }}>
-          {(['ACCURACY', 'COMBO'] as const).map((m) => (
+      {(onSortChange || achOptions.length > 0) && (
+        <div className="row" style={{ marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
+          {onSortChange && (['ACCURACY', 'COMBO'] as const).map((m) => (
             <button
               key={m}
               className="more-link"
@@ -187,9 +210,30 @@ export function TopScoresCard({
               {m === 'ACCURACY' ? 'Accuracy' : 'Combo'}
             </button>
           ))}
+          {achOptions.length > 0 && (
+            <>
+              <button
+                className="more-link"
+                aria-pressed={activeAch === 'ALL'}
+                onClick={() => setAchFilter('ALL')}
+              >
+                All
+              </button>
+              {achOptions.map((a) => (
+                <button
+                  key={a}
+                  className="more-link"
+                  aria-pressed={activeAch === a}
+                  onClick={() => setAchFilter(activeAch === a ? 'ALL' : a)}
+                >
+                  {a}
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
-      {shown.map((f) => {
+      {shown.map((f, i) => {
         const cfg = configMap?.get(f.score.configId);
         const showRank = isRankEnabled(cfg);
         const showAccuracy = isAccuracyEnabled(cfg);
@@ -198,24 +242,37 @@ export function TopScoresCard({
         const diffName = f.score.difficultyName.trim();
         const hasDiffName = showDiffName && diffName !== '' && diffName.toLowerCase() !== 'unknown';
         const diffVal = f.score.difficultyVal.trim();
+        const hasDiffVal = showLevel && diffVal !== '';
+        const achs = getAchievements(f);
         const sub = [
-          showLevel && diffVal ? diffVal : null,
+          hasDiffName && hasDiffVal ? diffVal : null,
           sortMode === 'COMBO' ? `${f.score.maxCombo}x Combo` : null,
           showAccuracy ? `${f.score.accuracy.toFixed(2)}% Accuracy` : null,
-          showRank ? `${f.score.playRank} Rank` : null,
+          showRank && f.score.playRank ? `${f.score.playRank} Rank` : null,
         ].filter(Boolean).join(', ');
         return (
           <Link className="board-row board-row-link" key={f.score.id} to={chartPath(f.score)}>
-            <span className="thumb">{(f.score.songTitle[0] ?? '?').toUpperCase()}</span>
-            <span>
-              <div className="mini">{hasDiffName ? `${f.score.songTitle} [${diffName}]` : f.score.songTitle}</div>
+            <strong style={{ minWidth: 24, textAlign: 'right' }}>#{i + 1}</strong>
+            <GameIcon configId={f.score.configId} label={f.gameName} size={44} />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                <span className="mini">{f.score.songTitle}</span>
+                {hasDiffName ? (
+                  <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{diffName}</span>
+                ) : hasDiffVal ? (
+                  <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{diffVal}</span>
+                ) : null}
+                {achs.map((a) => (
+                  <span key={a} className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{a}</span>
+                ))}
+              </div>
               <div className="mini-sub">{f.gameName}</div>
               {sub && <div className="mini-sub">{sub}</div>}
             </span>
           </Link>
         );
       })}
-      {scores.length === 0 && <OopsieState compact message="No scores in this period." />}
+      {filteredScores.length === 0 && <OopsieState compact message="No scores in this period." />}
     </SummaryCard>
   );
 }
